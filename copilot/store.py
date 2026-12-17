@@ -280,3 +280,48 @@ class Store:
         # --- R12: qty x price of the line; the delivery fee is never included ---
         amount = line["qty"] * line["price"]
         return {"eligible": True, "amount": amount, "message": "refund allowed"}
+
+    def issue_refund(self, order_id: str, sku: str, reason: str) -> dict:
+        """Pay a refund for one item line — every rule re-checked first (R14).
+
+        We never trust an earlier answer or the AI: `check_refund` runs again
+        from the start (R7-R13). A refused attempt returns an error and uses
+        NO refund number (R14); only a paid refund takes the next `RF-0001`.
+
+        Args:
+            order_id: order ID in any form.
+            sku: item SKU, case-insensitive.
+            reason: one of the six reasons (R9 spelling rules apply).
+
+        Returns:
+            `{"ok": True, "refund_id": "RF-0001", "amount": int}` or
+            `{"ok": False, "error": str}` — never raises (R28).
+        """
+        # R14: re-run every refund rule before any money moves.
+        verdict = self.check_refund(order_id, sku, reason)
+        if not verdict["eligible"]:
+            return {"ok": False, "error": verdict["message"]}
+
+        # The rules passed, so the order and line exist — look them up again
+        # for the record we store.
+        canonical = normalize_order_id(order_id)
+        raw = self._orders[canonical]
+        sku_wanted = sku.strip().lower()
+        line = next(
+            item for item in raw["items"] if item["sku"].lower() == sku_wanted
+        )
+
+        # R14/R17-style numbering: RF-0001, RF-0002, ... Only a successful
+        # refund advances the counter, so refused attempts consume no number.
+        refund = {
+            "refund_id": f"RF-{self._next_refund:04d}",
+            "order_id": raw["order_id"],
+            "sku": line["sku"],
+            "reason": _normalize_reason(reason),
+            "amount": verdict["amount"],  # R12: qty x price, no delivery fee
+        }
+        self._refunds.append(refund)
+        self._next_refund += 1
+
+        return {"ok": True, "refund_id": refund["refund_id"],
+                "amount": refund["amount"]}

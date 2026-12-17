@@ -317,3 +317,49 @@ class TestR7R12CheckRefund:
         result = make_store().check_refund("QB-2008", "G-201", "damaged")
         assert result["eligible"] is True
         assert result["amount"] == 4700  # 2 x 2350; the 150 delivery fee is excluded
+
+
+class TestR13R14IssueRefund:
+    """R13-R14: issuing a refund re-checks all rules and numbers refunds RF-0001..."""
+
+    def test_R14a_refused_refund_uses_no_number(self):
+        """R14-a: an order failing any rule is refused, and the refused attempt
+        consumes no refund number — the next valid refund is still RF-0001."""
+        store = make_store()
+        # Fails R7 (not delivered)
+        refused = store.issue_refund("QB-2005", "G-201", "damaged")
+        assert refused["ok"] is False
+        assert refused["error"]
+        # Fails R9 (reason not allowed) — re-checked here, not trusted from before
+        refused2 = store.issue_refund("QB-2004", "F-102", "I don't like it")
+        assert refused2["ok"] is False
+        # The first VALID refund still gets RF-0001: no number was burned
+        good = store.issue_refund("QB-2004", "F-102", "damaged")
+        assert good == {"ok": True, "refund_id": "RF-0001", "amount": 520}
+
+    def test_R14b_refund_numbers_sequential(self):
+        """R14-b: refunds are numbered RF-0001, RF-0002, ... in issue order."""
+        store = make_store()
+        first = store.issue_refund("QB-2004", "F-102", "damaged")
+        second = store.issue_refund("QB-2008", "G-201", "changed_mind")
+        assert first["ok"] is True and first["refund_id"] == "RF-0001"
+        assert first["amount"] == 520
+        assert second["ok"] is True and second["refund_id"] == "RF-0002"
+        assert second["amount"] == 4700
+
+    def test_R13a_same_line_refunded_only_once(self):
+        """R13-a: the same item line can be refunded only once — the second
+        attempt is refused, and check_refund agrees afterwards."""
+        store = make_store()
+        first = store.issue_refund("QB-2004", "F-102", "damaged")
+        assert first["ok"] is True
+
+        again = store.issue_refund("QB-2004", "F-102", "damaged")
+        assert again["ok"] is False
+        assert again["error"]
+
+        # The rule is visible from both sides now
+        assert store.check_refund("QB-2004", "F-102", "damaged")["eligible"] is False
+        # A DIFFERENT line of the same store is still refundable (R18 state is per line)
+        other = store.issue_refund("QB-2008", "G-201", "damaged")
+        assert other["ok"] is True and other["refund_id"] == "RF-0002"
