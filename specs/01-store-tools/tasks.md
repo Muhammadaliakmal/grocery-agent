@@ -9,8 +9,8 @@
 - [x] 3 (S4): Build `store_today()` in `copilot/config.py` (no model yet — that is Feature 2) | Files: `copilot/config.py` | Done when: task 2 tests pass
 - [x] 4 (R1): Write the normalization tests — `qb1001`, `QB 1001`, `#qb-1001` → `QB-1001`; `1001`, `QB-100`, `hello`, `QB-10011` → not an order ID | Files: `tests/test_store.py` | Done when: the tests run and fail
 - [x] 5 (R1): Build `normalize_order_id(text)` | Files: `copilot/store.py` | Done when: task 4 tests pass
-- [ ] 6 (R5): Write the masking tests — `[PHONE]`, `[CNIC]`, `[EMAIL]`, `[CARD]` labels exactly; `QB-1001` and prices unchanged | Files: `tests/test_store.py` | Done when: the tests run and fail
-- [ ] 7 (R5): Build `mask_pii(text)` in `copilot/safety.py` | Files: `copilot/safety.py` | Done when: task 6 tests pass
+- [x] 6 (R5): Write the masking tests — `[PHONE]`, `[CNIC]`, `[EMAIL]`, `[CARD]` labels exactly; `QB-1001` and prices unchanged | Files: `tests/test_store.py` | Done when: the tests run and fail
+- [x] 7 (R5): Build `mask_pii(text)` in `copilot/safety.py` | Files: `copilot/safety.py` | Done when: task 6 tests pass
 - [ ] 8 (R2–R4): Write the `get_order` tests — all fields present, items joined with name/category and `line_total`, phone `0300-*****67`, note masked, unknown order → nothing | Files: `tests/test_store.py` | Done when: the tests run and fail
 - [ ] 9 (R2–R4, R18): Build `Store(data_dir, today)` with per-instance tickets/refunds and `get_order()` | Files: `copilot/store.py` | Done when: task 8 tests pass
 - [ ] 10 (R6): Write the `find_products` tests — case-insensitive partial name and SKU, max 5, price + `in_stock`, empty search → `[]`. Then build `find_products(query)` | Files: `tests/test_store.py`, `copilot/store.py` | Done when: `test_R6a`, `test_R6b`, `test_R6c` pass

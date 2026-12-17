@@ -28,3 +28,33 @@ class TestR1NormalizeOrderId:
         assert normalize_order_id("QB-10011") is None    # 5 digits
         assert normalize_order_id("hello") is None       # not an ID at all
         assert normalize_order_id("") is None            # empty
+
+
+class TestR5MaskPii:
+    """R5: personal data becomes a label; everything else stays exactly the same."""
+
+    def test_R5a_pii_labels_are_exact(self):
+        """R5-a: phone (both Pakistani formats), CNIC, email and card get their exact labels."""
+        from copilot.safety import mask_pii
+
+        assert mask_pii("call 03001234567 now") == "call [PHONE] now"
+        assert mask_pii("call +92 300 1234567 now") == "call [PHONE] now"
+        assert mask_pii("my cnic is 12345-1234567-1 ok") == "my cnic is [CNIC] ok"
+        assert mask_pii("mail name@example.com please") == "mail [EMAIL] please"
+        assert mask_pii("card 4111 1111 1111 1111 used") == "card [CARD] used"
+
+    def test_R5b_order_ids_and_prices_unchanged(self):
+        """R5-b: order IDs, prices and words are not personal data and never change."""
+        from copilot.safety import mask_pii
+
+        assert mask_pii("order QB-1001 total Rs 1200") == "order QB-1001 total Rs 1200"
+
+    def test_R5c_dashed_phone_and_grouped_card(self):
+        """Edge cases from the spec: `0300-1234567` and `4111-1111-1111-1111` are also masked;
+        a 15-digit number is NOT a card."""
+        from copilot.safety import mask_pii
+
+        assert mask_pii("0300-1234567") == "[PHONE]"
+        assert mask_pii("+923001234567") == "[PHONE]"
+        assert mask_pii("4111-1111-1111-1111") == "[CARD]"
+        assert mask_pii("123456789012345") == "123456789012345"  # 15 digits: untouched
