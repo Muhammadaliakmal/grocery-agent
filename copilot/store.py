@@ -140,3 +140,37 @@ class Store:
             "delivery_fee": raw["delivery_fee"],
             "total": raw["total"],
         }
+
+    def find_products(self, query: str) -> list[dict]:
+        """Search products by part of the name or the SKU (R6).
+
+        Case-insensitive, partial matches, at most 5 results — each with
+        `sku`, `name`, `category`, `price` and `in_stock`. An empty search
+        finds nothing (R6-c), it never dumps the whole catalogue.
+
+        Args:
+            query: any text the staff typed.
+
+        Returns:
+            List of product dicts (0 to 5), in catalogue order.
+        """
+        if not isinstance(query, str):
+            return []
+        needle = query.strip().lower()
+        if not needle:  # R6-c: empty or blank search finds nothing
+            return []
+
+        results = []
+        # self._products keeps the file's order, so results are stable.
+        for product in self._products.values():
+            if needle in product["name"].lower() or needle in product["sku"].lower():
+                results.append({
+                    "sku": product["sku"],
+                    "name": product["name"],
+                    "category": product["category"],
+                    "price": product["price"],
+                    "in_stock": product["in_stock"],
+                })
+                if len(results) == 5:  # R6: at most 5 results
+                    break
+        return results

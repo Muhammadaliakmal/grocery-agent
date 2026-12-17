@@ -31,7 +31,7 @@
 | 4–5 | `normalize_order_id()` (tests → code) | R1 | **done** |
 | 6–7 | `mask_pii()` (tests → code) | R5 | **done** |
 | 8–9 | `Store` + `get_order()` (tests → code) | R2–R4, R18 | **done** |
-| 10 | `find_products()` (tests + code) | R6 | not started |
+| 10 | `find_products()` (tests + code) | R6 | **done** |
 | 11–12 | `check_refund()` (tests → code) | R7–R13 | not started |
 | 13–14 | `issue_refund()` (tests → code) | R13–R14 | not started |
 | 15–16 | `create_ticket()` + lists (tests → code) | R15–R18 | not started |
@@ -52,3 +52,4 @@
 - 2026-12-17: tasks 4–5 done (TDD cycle) — R1 tests written first (failed: `No module named 'copilot.store'`), then `normalize_order_id()` built with a strict `^qb-?\d{4}$` check so `QB-100`/`QB-10011` stay rejected. Result: 6 passed.
 - 2026-12-17: tasks 6–7 done (TDD cycle) — R5 tests written first (3 failed: `No module named 'copilot.safety'`), then `mask_pii()` built in `copilot/safety.py` with CARD→PHONE→CNIC→EMAIL order and digit-boundary guards on the phone pattern. Result: 9 passed.
 - 2026-12-17: tasks 8–9 done (TDD cycle) — `get_order` tests written first (4 failed: `cannot import name 'Store'`), then the `Store` class built: data loaded once per instance, items joined with products.json, phone masked to `0300-*****67` (R3), notes masked with R5 labels (R4), fresh dict per call so callers can't mutate store data. Result: 13 passed.
+- 2026-12-17: task 10 done (tests + code) — R6 tests written first (3 failed: no `find_products`), then `find_products()` built: case-insensitive partial match on name/SKU, catalogue order, hard cap at 5, empty/blank search → `[]`. Tests use real data ("kg" matches 6 names → capped at 5). Result: 16 passed.

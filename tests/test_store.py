@@ -113,3 +113,39 @@ class TestR2R4GetOrder:
         # QB-1025's real note contains an email address
         note2 = Store().get_order("QB-1025")["note"]
         assert note2 == "Send the bill to [EMAIL] please."
+
+
+class TestR6FindProducts:
+    """R6: search by part of the name or SKU, case-insensitive, at most 5 results."""
+
+    def test_R6a_search_is_case_insensitive(self):
+        """R6-a: any capitals, partial name matches, price and in_stock included, max 5."""
+        from copilot.store import Store
+
+        store = Store()
+        # Any capitals: "MILK" finds "Fresh milk (1 litre)" with all fields
+        results = store.find_products("MILK")
+        assert len(results) <= 5
+        fresh_milk = next(p for p in results if p["sku"] == "F-102")
+        assert fresh_milk["name"] == "Fresh milk (1 litre)"
+        assert fresh_milk["category"] == "fresh"
+        assert fresh_milk["price"] == 260
+        assert fresh_milk["in_stock"] is True
+        # Partial name: "ric" finds "Basmati rice (5 kg)" (G-201)
+        assert any(p["sku"] == "G-201" for p in store.find_products("ric"))
+        # The cap really holds: "kg" appears in 6+ product names
+        assert len(store.find_products("kg")) == 5
+
+    def test_R6b_search_by_sku(self):
+        """R6-b: search by (lower-case) SKU finds exactly that product."""
+        from copilot.store import Store
+
+        results = Store().find_products("f-102")
+        assert [p["sku"] for p in results] == ["F-102"]
+
+    def test_R6c_empty_search_finds_nothing(self):
+        """R6-c: an empty (or blank) search finds nothing."""
+        from copilot.store import Store
+
+        assert Store().find_products("") == []
+        assert Store().find_products("   ") == []
