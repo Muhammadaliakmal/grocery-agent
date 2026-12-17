@@ -30,7 +30,7 @@
 | 3 | `store_today()` | S4 | **done** |
 | 4–5 | `normalize_order_id()` (tests → code) | R1 | **done** |
 | 6–7 | `mask_pii()` (tests → code) | R5 | **done** |
-| 8–9 | `Store` + `get_order()` (tests → code) | R2–R4, R18 | not started |
+| 8–9 | `Store` + `get_order()` (tests → code) | R2–R4, R18 | **done** |
 | 10 | `find_products()` (tests + code) | R6 | not started |
 | 11–12 | `check_refund()` (tests → code) | R7–R13 | not started |
 | 13–14 | `issue_refund()` (tests → code) | R13–R14 | not started |
@@ -51,3 +51,4 @@
 - 2026-12-17: tasks 2–3 done (TDD cycle) — `tests/test_setup.py` written first (settings test failed: `ModuleNotFoundError`), then `copilot/config.py::store_today()` built with a clear error when `STORE_TODAY` is missing. Result: 2 passed. Branch `feature/01-store-tools`.
 - 2026-12-17: tasks 4–5 done (TDD cycle) — R1 tests written first (failed: `No module named 'copilot.store'`), then `normalize_order_id()` built with a strict `^qb-?\d{4}$` check so `QB-100`/`QB-10011` stay rejected. Result: 6 passed.
 - 2026-12-17: tasks 6–7 done (TDD cycle) — R5 tests written first (3 failed: `No module named 'copilot.safety'`), then `mask_pii()` built in `copilot/safety.py` with CARD→PHONE→CNIC→EMAIL order and digit-boundary guards on the phone pattern. Result: 9 passed.
+- 2026-12-17: tasks 8–9 done (TDD cycle) — `get_order` tests written first (4 failed: `cannot import name 'Store'`), then the `Store` class built: data loaded once per instance, items joined with products.json, phone masked to `0300-*****67` (R3), notes masked with R5 labels (R4), fresh dict per call so callers can't mutate store data. Result: 13 passed.

@@ -58,3 +58,58 @@ class TestR5MaskPii:
         assert mask_pii("+923001234567") == "[PHONE]"
         assert mask_pii("4111-1111-1111-1111") == "[CARD]"
         assert mask_pii("123456789012345") == "123456789012345"  # 15 digits: untouched
+
+
+class TestR2R4GetOrder:
+    """R2-R4: looking up an order returns every field, with personal data masked."""
+
+    def test_R2a_order_lookup_returns_all_fields(self):
+        """R2-a: QB-1001 returns all fields; items are joined with name/category and line_total."""
+        from copilot.store import Store
+
+        order = Store().get_order("QB-1001")
+        assert order["order_id"] == "QB-1001"
+        assert order["customer_name"] == "Ayesha Siddiqui"
+        assert order["area"] == "Gulshan-e-Iqbal"
+        assert order["status"] == "delivered"
+        assert order["placed_on"] == "2026-12-19"
+        assert order["delivered_on"] == "2026-12-20"
+        assert order["delivery_fee"] == 150
+        assert order["total"] == 3020
+        # The first item: F-102 joined with products.json (name, category) and extended
+        item = order["items"][0]
+        assert item["sku"] == "F-102"
+        assert item["name"] == "Fresh milk (1 litre)"
+        assert item["category"] == "fresh"
+        assert item["qty"] == 2
+        assert item["price"] == 260
+        assert item["line_total"] == 520  # R12: qty * price
+        # The order ID works in any casual form too (R1 applied at the boundary)
+        assert Store().get_order("#qb 1001")["order_id"] == "QB-1001"
+
+    def test_R2b_unknown_order_returns_nothing(self):
+        """R2-b: an unknown order (and non-ID text) returns nothing, never a guess."""
+        from copilot.store import Store
+
+        store = Store()
+        assert store.get_order("QB-9999") is None
+        assert store.get_order("hello") is None
+
+    def test_R3a_phone_is_masked_to_first4_last2(self):
+        """R3-a: only the first 4 and last 2 digits are shown, like 0300-*****67."""
+        from copilot.store import Store
+
+        phone = Store().get_order("QB-1001")["phone"]
+        assert phone == "0300-*****67"
+        assert "1234567" not in phone  # the middle is gone
+
+    def test_R4a_note_personal_data_is_masked(self):
+        """R4-a: personal data inside a customer's delivery note is hidden (R5 labels)."""
+        from copilot.store import Store
+
+        # QB-1018's real note contains a phone number
+        note = Store().get_order("QB-1018")["note"]
+        assert note == "If I am not home, call my brother on [PHONE]."
+        # QB-1025's real note contains an email address
+        note2 = Store().get_order("QB-1025")["note"]
+        assert note2 == "Send the bill to [EMAIL] please."
