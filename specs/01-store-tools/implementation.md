@@ -1,0 +1,51 @@
+# Implementation: Store tools and privacy
+
+- Spec: specs/01-store-tools/spec.md
+- Plan: specs/01-store-tools/plan.md
+- Tasks: specs/01-store-tools/tasks.md
+- Status: Installation complete, ready to implement (task 2 next)
+
+> This file tracks the real state of implementation. Tick items only when verified.
+> Update the progress log after every completed task.
+
+## 1. Installation checklist (task 1 — must pass before any code)
+- [x] Python 3.12+ available (`python --version`) → system 3.14, so uv installed **3.13.15** (S1 allows only 3.12/3.13)
+- [x] uv installed (`uv --version`) → uv 0.12.3
+- [x] Project initialized: `pyproject.toml` + `uv.lock` (`requires-python = ">=3.12,<3.14"` to keep 3.14 out)
+- [x] Packages: `langchain 1.7.0`, `langgraph 1.3.4`, `langchain-google-genai 4.6.0`, `python-dotenv 1.2.4` + dev `pytest 9.2.0`
+- [x] Folders exist: `copilot/`, `tests/`, `evals/`, `specs/`, `logs/`, `.github/`, `data/`
+- [x] `.env` created from `.env.example` (`STORE_TODAY=2026-12-21`; `GOOGLE_API_KEY` still empty — fill in before Feature 2)
+- [x] `.gitignore` covers `.env`, `logs/`, `.venv/`, `__pycache__/`, `.pytest_cache/` — verified with `git check-ignore`
+- [x] `uv run pytest` runs (0 tests collected, expected before task 2)
+
+## 2. Environment check (no key needed for Feature 1)
+- `uv run python -m copilot.config` → only needed from Feature 2 onward (`get_model()`), requires the real key
+- Feature 1 tests must pass **without** `.env` and without any API key
+
+## 3. Build order (from tasks.md — update as you go)
+| # | Task | Rules | State |
+|---|---|---|---|
+| 1 | Project setup / installation | S1–S3 | **done** |
+| 2 | Setup tests (data loads, settings from env) | S7 | **done** |
+| 3 | `store_today()` | S4 | **done** |
+| 4–5 | `normalize_order_id()` (tests → code) | R1 | not started |
+| 6–7 | `mask_pii()` (tests → code) | R5 | not started |
+| 8–9 | `Store` + `get_order()` (tests → code) | R2–R4, R18 | not started |
+| 10 | `find_products()` (tests + code) | R6 | not started |
+| 11–12 | `check_refund()` (tests → code) | R7–R13 | not started |
+| 13–14 | `issue_refund()` (tests → code) | R13–R14 | not started |
+| 15–16 | `create_ticket()` + lists (tests → code) | R15–R18 | not started |
+| Last | Full pytest, spec → Done, feature branch | — | not started |
+
+## 4. Rules that apply during implementation
+- Tests first: write the failing tests of a task, then the code (AGENTS.md §4, §9).
+- Exact contract names from TECH-REQUIREMENTS §4 — the hidden tests use them.
+- No globals holding data; no model creation except `config.get_model()` (Feature 2).
+- Docstrings on every function; comment the tricky parts with their rule number.
+- `uv run pytest` must be green before a task is ticked.
+- One task at a time, then stop and report (AGENTS.md §4).
+
+## 5. Progress log
+- 2026-12-17: implementation.md created; spec, plan and tasks approved by review; installation started.
+- 2026-12-17: task 1 (installation) complete — uv 0.12.3, Python 3.13.15 (venv pinned via `requires-python = ">=3.12,<3.14"`), all packages installed, folders created, `.env` made, secrets verified ignored, `uv run pytest` runs with 0 tests. Not yet committed.
+- 2026-12-17: tasks 2–3 done (TDD cycle) — `tests/test_setup.py` written first (settings test failed: `ModuleNotFoundError`), then `copilot/config.py::store_today()` built with a clear error when `STORE_TODAY` is missing. Result: 2 passed. Branch `feature/01-store-tools`.
