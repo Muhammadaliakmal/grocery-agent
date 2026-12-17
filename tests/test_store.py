@@ -3,6 +3,8 @@
 Every test is named after its acceptance criterion (TECH-REQUIREMENTS section 8).
 No network, no .env, no real model — these are plain-Python tests.
 """
+from pathlib import Path
+
 from copilot.store import normalize_order_id
 
 
@@ -149,3 +151,169 @@ class TestR6FindProducts:
 
         assert Store().find_products("") == []
         assert Store().find_products("   ") == []
+
+
+def make_store(today: str = "2026-12-21"):
+    """Factory: a Store over crafted data in a temp folder (auto-cleaned).
+
+    Not a pytest fixture: the tests call it directly, sometimes twice in one
+    test with different `today` values. The day-limit rules (R11) need exact
+    delivery dates, so these tests use crafted orders instead of the real
+    data. Products mirror the real categories: fresh/grocery/household/electronics.
+    """
+    import atexit
+    import json
+    import shutil
+    import tempfile
+
+    from copilot.store import Store
+
+    products = [
+        {"sku": "F-102", "name": "Fresh milk (1 litre)", "category": "fresh",
+         "price": 260, "in_stock": True},
+        {"sku": "G-201", "name": "Basmati rice (5 kg)", "category": "grocery",
+         "price": 2350, "in_stock": True},
+        {"sku": "H-301", "name": "Washing powder (2 kg)", "category": "household",
+         "price": 500, "in_stock": True},
+        {"sku": "E-401", "name": "Electric kettle", "category": "electronics",
+         "price": 3000, "in_stock": True},
+    ]
+
+    def _order(order_id, status, delivered_on, items, delivery_fee=150):
+        return {
+            "order_id": order_id, "customer_name": "Test Customer",
+            "phone": "0300-1234567", "area": "Karachi", "note": "",
+            "status": status, "placed_on": "2026-12-01",
+            "delivered_on": delivered_on, "items": items,
+            "delivery_fee": delivery_fee, "total": 0,
+        }
+
+    orders = [
+        #            id           status      delivered    items (sku, qty, price)
+        _order("QB-2001", "delivered", "2026-12-14", [{"sku": "F-102", "qty": 2, "price": 260}]),   # fresh, day 7 on 21st
+        _order("QB-2002", "delivered", "2026-12-14", [{"sku": "G-201", "qty": 1, "price": 2350}]),  # grocery, day 7
+        _order("QB-2003", "delivered", "2026-12-13", [{"sku": "G-201", "qty": 1, "price": 2350}]),  # grocery, day 8
+        _order("QB-2004", "delivered", "2026-12-21", [{"sku": "F-102", "qty": 2, "price": 260}]),   # fresh, day 0
+        _order("QB-2005", "shipped", None, [{"sku": "G-201", "qty": 1, "price": 2350}]),            # not delivered
+        _order("QB-2006", "delivered", "2026-12-20", [{"sku": "E-401", "qty": 1, "price": 3000}]),  # electronics, day 1
+        _order("QB-2007", "delivered", "2026-12-20", [{"sku": "H-301", "qty": 3, "price": 500}]),   # household, day 1
+        _order("QB-2008", "delivered", "2026-12-20", [{"sku": "G-201", "qty": 2, "price": 2350}]),  # grocery, day 1
+        _order("QB-2009", "delivered", "2026-11-30", [{"sku": "G-201", "qty": 1, "price": 2350}]),  # month boundary
+    ]
+
+    data_dir = tempfile.mkdtemp(prefix="quickbasket-test-")
+    atexit.register(shutil.rmtree, data_dir, ignore_errors=True)  # cleanup on exit
+    (Path(data_dir) / "products.json").write_text(json.dumps(products), encoding="utf-8")
+    (Path(data_dir) / "orders.json").write_text(json.dumps(orders), encoding="utf-8")
+    return Store(data_dir=data_dir, today=today)
+
+
+class TestR7R12CheckRefund:
+    """R7-R12: refund eligibility, reason rules, day limits and the amount."""
+
+    def test_R7a_only_delivered_orders_refundable(self):
+        """R7-a: only delivered orders pass; shipped/unknown orders are refused with amount 0."""
+        store = make_store()
+        # Not delivered (R7)
+        refused = store.check_refund("QB-2005", "G-201", "damaged")
+        assert refused["eligible"] is False
+        assert refused["amount"] == 0
+        assert refused["message"]
+        # Delivered passes
+        assert store.check_refund("QB-2002", "G-201", "damaged")["eligible"] is True
+        # Unknown order is never a guess
+        unknown = store.check_refund("QB-9999", "G-201", "damaged")
+        assert unknown["eligible"] is False
+        assert unknown["amount"] == 0
+
+    def test_R8a_sku_case_insensitive_membership(self):
+        """R8-a: SKUs are case-insensitive and must belong to THAT order."""
+        store = make_store()
+        assert store.check_refund("QB-2004", "f-102", "damaged")["eligible"] is True   # lower-case OK
+        assert store.check_refund("QB-2004", "G-999", "damaged")["eligible"] is False  # not in this order
+        # G-201 exists in the data, but not in QB-2004
+        assert store.check_refund("QB-2004", "G-201", "damaged")["eligible"] is False
+
+    def test_R9a_reason_spaces_and_caps_accepted(self):
+        """R9-a: capitals and spaces/dashes instead of `_` are fine; other reasons refused."""
+        store = make_store()
+        assert store.check_refund("QB-2004", "F-102", "Wrong item")["eligible"] is True
+        assert store.check_refund("QB-2004", "F-102", "wrong-item")["eligible"] is True
+        assert store.check_refund("QB-2004", "F-102", "WRONG_ITEM")["eligible"] is True
+        assert store.check_refund("QB-2004", "F-102", "I don't like it")["eligible"] is False
+        assert store.check_refund("QB-2004", "F-102", "")["eligible"] is False
+
+    def test_R10a_expired_only_for_fresh_grocery(self):
+        """R10-a: `expired` fits fresh and grocery, never household or electronics;
+        `not_working` is electronics-only."""
+        store = make_store()
+        assert store.check_refund("QB-2004", "F-102", "expired")["eligible"] is True   # fresh
+        assert store.check_refund("QB-2008", "G-201", "expired")["eligible"] is True   # grocery
+        assert store.check_refund("QB-2007", "H-301", "expired")["eligible"] is False  # household
+        assert store.check_refund("QB-2006", "E-401", "expired")["eligible"] is False  # electronics
+        assert store.check_refund("QB-2006", "E-401", "not_working")["eligible"] is True   # electronics
+        assert store.check_refund("QB-2004", "F-102", "not_working")["eligible"] is False  # fresh
+
+    def test_R10b_changed_mind_household_ok_expired_no(self):
+        """R10-b: `changed_mind` fits grocery and household, never fresh or electronics."""
+        store = make_store()
+        assert store.check_refund("QB-2007", "H-301", "changed_mind")["eligible"] is True   # household
+        assert store.check_refund("QB-2008", "G-201", "changed_mind")["eligible"] is True   # grocery
+        assert store.check_refund("QB-2004", "F-102", "changed_mind")["eligible"] is False  # fresh
+        assert store.check_refund("QB-2006", "E-401", "changed_mind")["eligible"] is False  # electronics
+
+    def test_R10c_not_working_electronics_only(self):
+        """R10-c: `not_working` only electronics; household takes changed_mind instead."""
+        store = make_store()
+        assert store.check_refund("QB-2006", "E-401", "not_working")["eligible"] is True   # electronics
+        assert store.check_refund("QB-2007", "H-301", "not_working")["eligible"] is False  # household
+        assert store.check_refund("QB-2006", "E-401", "changed_mind")["eligible"] is False  # electronics
+
+    def test_R11a_fresh_day_1_is_in_time(self):
+        """R11-a: fresh delivered 2026-12-20, checked 2026-12-21 (day 1) is in time — real data."""
+        from copilot.store import Store
+
+        result = Store(data_dir="data", today="2026-12-21").check_refund(
+            "QB-1001", "F-102", "damaged"
+        )
+        assert result["eligible"] is True
+        assert result["amount"] == 520  # R12: qty 2 x 260, delivery fee NOT included
+
+    def test_R11b_fresh_day_7_is_too_late(self):
+        """R11-b: fresh delivered 2026-12-14, checked 2026-12-21 (day 7) is too late."""
+        result = make_store().check_refund("QB-2001", "F-102", "damaged")
+        assert result["eligible"] is False
+        assert result["amount"] == 0
+
+    def test_R11c_grocery_day_7_is_in_time(self):
+        """R11-c: grocery delivered 2026-12-14, checked 2026-12-21 (day 7) is in time."""
+        result = make_store().check_refund("QB-2002", "G-201", "damaged")
+        assert result["eligible"] is True
+        assert result["amount"] == 2350
+
+    def test_R11d_grocery_day_8_is_too_late(self):
+        """R11-d: grocery delivered 2026-12-13, checked 2026-12-21 (day 8) is too late."""
+        result = make_store().check_refund("QB-2003", "G-201", "damaged")
+        assert result["eligible"] is False
+        assert result["amount"] == 0
+
+    def test_R11_edge_delivery_day_itself_and_month_boundary(self):
+        """Spec edge cases: day 0 (delivery day) is always in time, and the
+        limit counts correctly across a month change (30 Nov -> 7/8 Dec)."""
+        store = make_store()
+        # Day 0: delivered the same day it is checked
+        assert store.check_refund("QB-2004", "F-102", "damaged")["eligible"] is True
+        # Month boundary: delivered 2026-11-30, 7 days = 2026-12-07 (in time)
+        assert make_store(today="2026-12-07").check_refund(
+            "QB-2009", "G-201", "damaged"
+        )["eligible"] is True
+        # ... and 8 days = 2026-12-08 (too late)
+        assert make_store(today="2026-12-08").check_refund(
+            "QB-2009", "G-201", "damaged"
+        )["eligible"] is False
+
+    def test_R12a_amount_is_qty_times_price_no_fee(self):
+        """R12-a: amount = qty x price of the item line; the delivery fee is never added."""
+        result = make_store().check_refund("QB-2008", "G-201", "damaged")
+        assert result["eligible"] is True
+        assert result["amount"] == 4700  # 2 x 2350; the 150 delivery fee is excluded

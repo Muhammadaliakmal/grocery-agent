@@ -6,6 +6,7 @@ Each store instance keeps its own tickets and refunds — no globals (R18).
 """
 import json
 import re
+from datetime import date
 from pathlib import Path
 
 from copilot.config import store_today
@@ -15,6 +16,38 @@ from copilot.safety import mask_pii
 # first (case, spaces, "#" prefixes), then matched against this shape, so
 # "QB-100" (3 digits) and "QB-10011" (5 digits) stay rejected.
 _ORDER_ID_RE = re.compile(r"^qb-?(\d{4})$")
+
+# R9: the six refund reasons a customer may give.
+_REFUND_REASONS = frozenset(
+    {"damaged", "wrong_item", "missing", "expired", "not_working", "changed_mind"}
+)
+
+# R10: which reasons fit which product category (CLIENT-BRIEF table).
+_REASON_CATEGORIES: dict[str, frozenset[str]] = {
+    "damaged": frozenset({"fresh", "grocery", "household", "electronics"}),
+    "wrong_item": frozenset({"fresh", "grocery", "household", "electronics"}),
+    "missing": frozenset({"fresh", "grocery", "household", "electronics"}),
+    "expired": frozenset({"fresh", "grocery"}),
+    "not_working": frozenset({"electronics"}),
+    "changed_mind": frozenset({"grocery", "household"}),
+}
+
+# R11: allowed days after the delivery day (delivery day itself is day 0).
+# fresh = 1 day; every other category = 7 days (an unknown category never
+# gets a window, because it is not a key here — refunds refuse safely).
+_DAY_WINDOW = {"fresh": 1, "default": 7}
+
+
+def _normalize_reason(reason: str) -> str | None:
+    """R9: fold capitals, spaces and dashes into the canonical reason.
+
+    `"Wrong item"` and `"wrong-item"` both become `wrong_item`; anything
+    that is not one of the six reasons returns `None` (refused).
+    """
+    if not isinstance(reason, str):
+        return None
+    cleaned = reason.strip().lower().replace(" ", "_").replace("-", "_")
+    return cleaned if cleaned in _REFUND_REASONS else None
 
 
 def normalize_order_id(text: str) -> str | None:
@@ -174,3 +207,76 @@ class Store:
                 if len(results) == 5:  # R6: at most 5 results
                     break
         return results
+
+    def check_refund(self, order_id: str, sku: str, reason: str) -> dict:
+        """Say whether one item line can be refunded, and for how much (R7-R13).
+
+        Every rule is checked in plain Python, in order — the model's word is
+        never trusted with money (R14, G10):
+        R7 delivered only → R8 SKU in this order → R9 reason allowed →
+        R10 reason fits the category → R11 day limit → R13 not already
+        refunded. The amount is qty x price (R12), never the delivery fee.
+
+        Args:
+            order_id: order ID in any form (`qb1001`, `QB-1001`, ...).
+            sku: item SKU, case-insensitive.
+            reason: one of the six reasons; capitals, spaces or dashes are
+                fine ("Wrong item" == `wrong_item`, R9).
+
+        Returns:
+            `{"eligible": bool, "amount": int, "message": str}` — amount is 0
+            whenever not eligible. Never raises for bad input (R28).
+        """
+        # --- R7: only delivered orders; an unknown order is never a guess ---
+        canonical = normalize_order_id(order_id)
+        raw = self._orders.get(canonical) if canonical else None
+        if raw is None:
+            return {"eligible": False, "amount": 0, "message": "order not found"}
+        if raw.get("status") != "delivered":
+            return {"eligible": False, "amount": 0,
+                    "message": "only delivered orders can be refunded"}
+
+        # --- R8: the SKU must belong to this order (case-insensitive) ---
+        sku_wanted = (sku or "").strip().lower()
+        line = next(
+            (item for item in raw["items"] if item["sku"].lower() == sku_wanted),
+            None,
+        )
+        if line is None:
+            return {"eligible": False, "amount": 0,
+                    "message": "that item is not in this order"}
+
+        # --- R9: only the six allowed reasons, after normalising ---
+        clean_reason = _normalize_reason(reason)
+        if clean_reason is None:
+            return {"eligible": False, "amount": 0, "message": "reason not allowed"}
+
+        # --- R10: the reason must fit the product's category ---
+        category = self._products.get(line["sku"].lower(), {}).get("category", "")
+        if category not in _REASON_CATEGORIES[clean_reason]:
+            return {"eligible": False, "amount": 0,
+                    "message": f"reason '{clean_reason}' does not fit {category} items"}
+
+        # --- R11: day limit from the delivery day (delivery day = day 0) ---
+        delivered = raw.get("delivered_on")
+        try:
+            days = (date.fromisoformat(self._today)
+                    - date.fromisoformat(delivered)).days
+        except (TypeError, ValueError):
+            # Missing or malformed date: refuse, never guess (plan risk table)
+            return {"eligible": False, "amount": 0, "message": "delivery date unknown"}
+        window = _DAY_WINDOW.get(category, _DAY_WINDOW["default"])  # fresh 1, rest 7
+        if days < 0 or days > window:
+            return {"eligible": False, "amount": 0, "message": "refund window has passed"}
+
+        # --- R13: each item line only once (tracked per order+sku, since a
+        # refund record stores the SKU, see contract list_refunds) ---
+        for refund in self._refunds:
+            if (refund["order_id"] == raw["order_id"]
+                    and refund["sku"].lower() == line["sku"].lower()):
+                return {"eligible": False, "amount": 0,
+                        "message": "this item was already refunded"}
+
+        # --- R12: qty x price of the line; the delivery fee is never included ---
+        amount = line["qty"] * line["price"]
+        return {"eligible": True, "amount": amount, "message": "refund allowed"}
