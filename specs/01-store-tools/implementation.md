@@ -28,7 +28,7 @@
 | 1 | Project setup / installation | S1–S3 | **done** |
 | 2 | Setup tests (data loads, settings from env) | S7 | **done** |
 | 3 | `store_today()` | S4 | **done** |
-| 4–5 | `normalize_order_id()` (tests → code) | R1 | not started |
+| 4–5 | `normalize_order_id()` (tests → code) | R1 | **done** |
 | 6–7 | `mask_pii()` (tests → code) | R5 | not started |
 | 8–9 | `Store` + `get_order()` (tests → code) | R2–R4, R18 | not started |
 | 10 | `find_products()` (tests + code) | R6 | not started |
@@ -49,3 +49,4 @@
 - 2026-12-17: implementation.md created; spec, plan and tasks approved by review; installation started.
 - 2026-12-17: task 1 (installation) complete — uv 0.12.3, Python 3.13.15 (venv pinned via `requires-python = ">=3.12,<3.14"`), all packages installed, folders created, `.env` made, secrets verified ignored, `uv run pytest` runs with 0 tests. Not yet committed.
 - 2026-12-17: tasks 2–3 done (TDD cycle) — `tests/test_setup.py` written first (settings test failed: `ModuleNotFoundError`), then `copilot/config.py::store_today()` built with a clear error when `STORE_TODAY` is missing. Result: 2 passed. Branch `feature/01-store-tools`.
+- 2026-12-17: tasks 4–5 done (TDD cycle) — R1 tests written first (failed: `No module named 'copilot.store'`), then `normalize_order_id()` built with a strict `^qb-?\d{4}$` check so `QB-100`/`QB-10011` stay rejected. Result: 6 passed.

@@ -7,8 +7,8 @@
 - [x] 1 (S1–S3): Set up the Python project — `uv init`, add `langchain langgraph langchain-google-genai python-dotenv`, `uv add --dev pytest`, create the folders from TECH-REQUIREMENTS §2, confirm `.env.example` and `.gitignore` cover secrets | Files: `pyproject.toml`, `uv.lock`, `.env` | Done when: `uv sync` works and `uv run pytest` runs (0 tests collected is fine)
 - [x] 2 (S7): Write the setup tests — `data/orders.json` loads with 25 orders, `data/products.json` loads with 20 products, `store_today()` reads `STORE_TODAY` from the environment | Files: `tests/test_setup.py` | Done when: the tests run and fail
 - [x] 3 (S4): Build `store_today()` in `copilot/config.py` (no model yet — that is Feature 2) | Files: `copilot/config.py` | Done when: task 2 tests pass
-- [ ] 4 (R1): Write the normalization tests — `qb1001`, `QB 1001`, `#qb-1001` → `QB-1001`; `1001`, `QB-100`, `hello`, `QB-10011` → not an order ID | Files: `tests/test_store.py` | Done when: the tests run and fail
-- [ ] 5 (R1): Build `normalize_order_id(text)` | Files: `copilot/store.py` | Done when: task 4 tests pass
+- [x] 4 (R1): Write the normalization tests — `qb1001`, `QB 1001`, `#qb-1001` → `QB-1001`; `1001`, `QB-100`, `hello`, `QB-10011` → not an order ID | Files: `tests/test_store.py` | Done when: the tests run and fail
+- [x] 5 (R1): Build `normalize_order_id(text)` | Files: `copilot/store.py` | Done when: task 4 tests pass
 - [ ] 6 (R5): Write the masking tests — `[PHONE]`, `[CNIC]`, `[EMAIL]`, `[CARD]` labels exactly; `QB-1001` and prices unchanged | Files: `tests/test_store.py` | Done when: the tests run and fail
 - [ ] 7 (R5): Build `mask_pii(text)` in `copilot/safety.py` | Files: `copilot/safety.py` | Done when: task 6 tests pass
 - [ ] 8 (R2–R4): Write the `get_order` tests — all fields present, items joined with name/category and `line_total`, phone `0300-*****67`, note masked, unknown order → nothing | Files: `tests/test_store.py` | Done when: the tests run and fail
