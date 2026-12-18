@@ -159,7 +159,7 @@ def _pending_actions(state: Any) -> list[dict[str, Any]]:
             }
             description = item.get("description")
             if isinstance(description, str) and description.strip():
-                action["description"] = description
+                action["description"] = mask_pii(description)
             actions.append(action)
     return actions
 
@@ -232,7 +232,7 @@ def create_app(
         actions = _pending_actions(state)
         return {
             "thread_id": thread_id,
-            "reply": _last_reply(messages),
+            "reply": mask_pii(_last_reply(messages)),
             "tool_steps": steps,
             "pending_approval": {"actions": actions} if actions else None,
         }

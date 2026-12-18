@@ -358,3 +358,13 @@ class TestApiStaffAndSetup:
         assert page.status_code == 200
         assert "QuickBasket UI" in page.text
         assert client.get("/api/health").json() == {"status": "ok"}
+def test_pending_approval_description_masks_personal_data():
+    from types import SimpleNamespace
+    from copilot.api import _pending_actions
+
+    state = SimpleNamespace(interrupts=[SimpleNamespace(value={
+        'action_requests': [{'name': 'issue_refund', 'args': {},
+                             'description': 'Call 0300-1234567'}],
+    })])
+    assert _pending_actions(state)[0]['description'] == 'Call [PHONE]'
+

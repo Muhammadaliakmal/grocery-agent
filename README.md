@@ -47,6 +47,14 @@ Single-service option: build the frontend once with `cd frontend` then `cmd /c "
 
 To deploy the frontend separately, set `VITE_API_URL=https://your-backend.example` at build time and `FRONTEND_ORIGINS=https://your-frontend.example` on the backend. Keep `GOOGLE_API_KEY` only on the backend.
 
+### Deployment
+
+The API has no login or access control: anyone who can reach it can view staff data and approve refunds. Deploy only behind an authenticated access gateway or on a private network. CORS is not access control. The store, chat history, and pending approvals are held in process memory and are lost on restart; use a single instance and one worker. Local log files may also be lost when the host restarts. This is a demo, not a durable production store.
+
+For a single-service deployment, build the included Dockerfile. Set `GOOGLE_API_KEY`, `MODEL`, `STORE_TODAY`, and optionally `REQUESTS_PER_MINUTE` in the hosting provider's environment settings. The container listens on the provider's `PORT` (default 8000), serves the built frontend, and exposes `/api/health` as a health check. Do not put secrets in the image or frontend settings.
+
+For separate deployments, run `uv sync --locked --no-dev` and start the backend with `uv run uvicorn copilot.api:app --host 0.0.0.0 --port $PORT` on a Linux host. Configure `FRONTEND_ORIGINS` with the exact frontend origin, without a trailing slash; multiple origins can be comma-separated. Build the frontend with `npm ci` and `npm run build`, setting `VITE_API_URL` to the backend's HTTPS origin at build time, then publish `frontend/dist` as a static site. Verify `/api/health` and a chat after deployment.
+
 ### Terminal chat and logs
 
 ```powershell
