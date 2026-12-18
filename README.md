@@ -12,12 +12,11 @@ Staff can chat from the terminal or from the web UI. The copilot looks up orders
 - [x] Feature 1: Store tools and privacy
 - [x] Feature 2: Support chat agent and logs
 - [x] Feature 3: Guardrails and evals
-- [ ] Bonus: ticket triage
+- [x] Bonus: ticket triage
 - [ ] Bonus: client change card
 - [x] Bonus: backend (FastAPI)
 - [x] Bonus: frontend
-- [ ] Bonus: tracing (LangSmith)
-- [ ] Bonus: GitHub test check
+- [x] Bonus: GitHub test check
 
 ## How to run it
 
@@ -52,6 +51,7 @@ To deploy the frontend separately, set `VITE_API_URL=https://your-backend.exampl
 
 ```powershell
 uv run python -m copilot.cli chat            # talk to the copilot
+uv run python -m copilot.cli triage "My order is late"  # classify a message
 uv run python -m copilot.cli logs            # eight-count summary
 uv run python -m copilot.cli logs --last 20  # last 20 log lines, readable
 ```
