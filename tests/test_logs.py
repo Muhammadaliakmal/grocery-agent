@@ -222,3 +222,111 @@ class TestSummarizeLogs:
             handle.write("this is not json\n")
             handle.write("[]\n")  # valid JSON, but not a log object
         assert summarize_logs(path) == {**zeros, "messages_in": 1}
+
+
+class TestAgentLogging:
+    """L3/L4/L5: the real agent run writes message and tool-call lines."""
+
+    def test_L5_tool_call_logged_with_tool_args_ok_ms(self, tmp_path, monkeypatch):
+        """L5: one tool_call line per tool run shows tool, masked args, ok true
+        and ms; message_in (masked, chars) and message_out are logged with the
+        chat's thread_id, and the API key never reaches the log."""
+        from copilot.agent import build_agent
+        from copilot.logs import summarize_logs
+        from copilot.store import Store
+        from tests.fakes import FakeChatModel, text, tool_call
+
+        # A canary key in the environment must never appear in any log line (L4).
+        monkeypatch.setenv("GOOGLE_API_KEY", "canary-key-12345")
+
+        log_path = tmp_path / "copilot.jsonl"
+        store = Store()
+        model = FakeChatModel([
+            tool_call("create_ticket", {
+                "summary": "Customer called from 03001234567",
+                "category": "complaint", "priority": "high",
+            }),
+            text("Ticket T-0001 created."),
+        ])
+        agent = build_agent(model, store, log_path=log_path)
+        agent.invoke(
+            {"messages": [{"role": "user",
+                           "content": "Rude rider, call me on 03001234567"}]},
+            {"configurable": {"thread_id": "thread-abc"}},
+        )
+
+        raw_text = log_path.read_text(encoding="utf-8")
+        assert "canary-key-12345" not in raw_text
+        assert "03001234567" not in raw_text  # never logged in full
+
+        lines = _lines(log_path)
+        assert [line["event"] for line in lines] == [
+            "message_in", "tool_call", "message_out",
+        ]
+
+        message_in, tool_line, message_out = lines
+        assert message_in["thread_id"] == "thread-abc"
+        assert message_in["text"] == "Rude rider, call me on [PHONE]"
+        assert message_in["chars"] == len("Rude rider, call me on 03001234567")
+
+        assert tool_line["thread_id"] == "thread-abc"
+        assert tool_line["tool"] == "create_ticket"
+        assert tool_line["args"] == {
+            "summary": "Customer called from [PHONE]",
+            "category": "complaint", "priority": "high",
+        }
+        assert tool_line["ok"] is True
+        assert isinstance(tool_line["ms"], int) and tool_line["ms"] >= 0
+
+        assert message_out["thread_id"] == "thread-abc"
+        assert message_out["text"] == "Ticket T-0001 created."
+
+        summary = summarize_logs(log_path)
+        assert summary["messages_in"] == 1
+        assert summary["messages_out"] == 1
+        assert summary["tool_calls"] == 1
+        assert summary["tool_errors"] == 0
+
+    def test_L5b_failed_tool_logged_ok_false_and_error_line(self, tmp_path, monkeypatch):
+        """L5/L3: a raising tool is logged as tool_call ok false, plus an
+        ERROR line with `where` naming the tool and the exception; the summary
+        counts both the tool error and the error line."""
+        from copilot.agent import build_agent
+        from copilot.logs import summarize_logs
+        from copilot.store import Store
+        from tests.fakes import FakeChatModel, text, tool_call
+
+        log_path = tmp_path / "copilot.jsonl"
+        store = Store()
+
+        def broken_get_order(order_id):
+            raise RuntimeError("store exploded")
+
+        monkeypatch.setattr(store, "get_order", broken_get_order)
+        model = FakeChatModel([
+            tool_call("get_order", {"order_id": "QB-1001"}),
+            text("Sorry, something went wrong. Shall I create a ticket?"),
+        ])
+        agent = build_agent(model, store, log_path=log_path)
+        agent.invoke(
+            {"messages": [{"role": "user", "content": "Where is QB-1001?"}]},
+            {"configurable": {"thread_id": "t-fail"}},
+        )
+
+        lines = _lines(log_path)
+        tool_line = next(line for line in lines if line["event"] == "tool_call")
+        assert tool_line["tool"] == "get_order"
+        assert tool_line["args"] == {"order_id": "QB-1001"}
+        assert tool_line["ok"] is False
+        assert isinstance(tool_line["ms"], int) and tool_line["ms"] >= 0
+
+        error_line = next(line for line in lines if line["event"] == "error")
+        assert error_line["level"] == "ERROR"
+        assert error_line["thread_id"] == "t-fail"
+        assert "get_order" in error_line["where"]
+        assert "RuntimeError" in error_line["error"]
+
+        summary = summarize_logs(log_path)
+        assert summary["tool_calls"] == 1
+        assert summary["tool_errors"] == 1
+        assert summary["errors"] == 1
