@@ -37,6 +37,14 @@ _REASON_CATEGORIES: dict[str, frozenset[str]] = {
 # gets a window, because it is not a key here — refunds refuse safely).
 _DAY_WINDOW = {"fresh": 1, "default": 7}
 
+# R16: the closed lists for tickets — exactly six categories and four
+# priorities. Anything else is refused, never guessed (G10: rules in code).
+_TICKET_CATEGORIES = frozenset(
+    {"order_status", "refund", "delivery_problem",
+     "product_question", "complaint", "other"}
+)
+_TICKET_PRIORITIES = frozenset({"low", "normal", "high", "urgent"})
+
 
 def _normalize_reason(reason: str) -> str | None:
     """R9: fold capitals, spaces and dashes into the canonical reason.
@@ -325,3 +333,76 @@ class Store:
 
         return {"ok": True, "refund_id": refund["refund_id"],
                 "amount": refund["amount"]}
+
+    def create_ticket(self, summary: str, category: str, priority: str,
+                      order_id: str | None = None) -> dict:
+        """Create a staff ticket, numbered `T-0001`, `T-0002`, ... (R15-R17).
+
+        Validation runs in plain Python, never trusted to the model (G10):
+        the summary is 1-200 characters after trimming (R15), category and
+        priority must come from the closed R16 lists, and a given order ID
+        must exist (R15) — normalized first, so `qb1001` counts as QB-1001.
+        A refused attempt stores nothing and takes no ticket number.
+
+        Args:
+            summary: one line describing the problem (1 to 200 characters).
+            category: one of the six R16 categories (`refund`, `complaint`, ...).
+            priority: one of the four R16 priorities (`low` ... `urgent`).
+            order_id: optional order ID in any casual form; `None` or blank
+                means "no order linked" (the field is optional, R15).
+
+        Returns:
+            `{"ok": True, "ticket_id": "T-0001"}` or
+            `{"ok": False, "error": str}` — never raises (R28).
+        """
+        # --- R15: summary length, measured after trimming chat-style space ---
+        if not isinstance(summary, str) or not summary.strip():
+            return {"ok": False, "error": "summary must be 1 to 200 characters"}
+        clean_summary = summary.strip()
+        if len(clean_summary) > 200:
+            return {"ok": False, "error": "summary must be 1 to 200 characters"}
+
+        # --- R16: closed lists; a non-str (unhashable input included) is refused ---
+        if not isinstance(category, str) or category not in _TICKET_CATEGORIES:
+            return {"ok": False, "error": "unknown ticket category"}
+        if not isinstance(priority, str) or priority not in _TICKET_PRIORITIES:
+            return {"ok": False, "error": "unknown ticket priority"}
+
+        # --- R15: a given order ID must exist. None and blank mean "no order";
+        # any other value goes through the R1 boundary (normalize) first, so
+        # junk like "hello" and unknown IDs like "QB-9999" are both refused ---
+        canonical: str | None = None
+        if order_id is not None and (not isinstance(order_id, str)
+                                     or order_id.strip()):
+            canonical = normalize_order_id(order_id)
+            if canonical is None or canonical not in self._orders:
+                return {"ok": False, "error": "order not found"}
+
+        ticket = {
+            "ticket_id": f"T-{self._next_ticket:04d}",
+            "summary": clean_summary,
+            "category": category,
+            "priority": priority,
+            "order_id": canonical,
+        }
+        # Only a successful ticket advances the counter (refused = no number).
+        self._tickets.append(ticket)
+        self._next_ticket += 1
+        return {"ok": True, "ticket_id": ticket["ticket_id"]}
+
+    def list_tickets(self) -> list[dict]:
+        """This store's tickets in creation order (R18), five contract fields.
+
+        Returns fresh dicts each call (TECH-REQUIREMENTS section 4):
+        `ticket_id`, `summary`, `category`, `priority`, `order_id` — so a
+        caller can never mutate the store's own state.
+        """
+        return [dict(ticket) for ticket in self._tickets]
+
+    def list_refunds(self) -> list[dict]:
+        """This store's refunds in issue order (R18), five contract fields.
+
+        Returns fresh dicts each call (TECH-REQUIREMENTS section 4):
+        `refund_id`, `order_id`, `sku`, `reason`, `amount`.
+        """
+        return [dict(refund) for refund in self._refunds]

@@ -363,3 +363,116 @@ class TestR13R14IssueRefund:
         # A DIFFERENT line of the same store is still refundable (R18 state is per line)
         other = store.issue_refund("QB-2008", "G-201", "damaged")
         assert other["ok"] is True and other["refund_id"] == "RF-0002"
+
+
+class TestR15R18Tickets:
+    """R15-R18: tickets are validated, numbered T-0001... and kept per store."""
+
+    def test_R15a_summary_length_200_ok_201_refused(self):
+        """R15-a: a 200-character summary is accepted; 201 characters, an empty
+        or a blank summary are refused and create no ticket."""
+        store = make_store()
+        ok = store.create_ticket("x" * 200, "other", "normal")
+        assert ok == {"ok": True, "ticket_id": "T-0001"}
+
+        too_long = store.create_ticket("x" * 201, "other", "normal")
+        assert too_long["ok"] is False and too_long["error"]
+        empty = store.create_ticket("", "other", "normal")
+        assert empty["ok"] is False and empty["error"]
+        blank = store.create_ticket("   ", "other", "normal")
+        assert blank["ok"] is False and blank["error"]
+        # Refused attempts added nothing: still exactly one ticket
+        assert [t["ticket_id"] for t in store.list_tickets()] == ["T-0001"]
+
+    def test_R15b_ticket_order_must_exist(self):
+        """R15-b: a ticket may reference an existing order (any casual form,
+        stored canonically); an unknown order or junk is refused. The order ID
+        field decides validity, whatever the summary says (spec edge case)."""
+        from copilot.store import Store
+
+        store = Store()
+        ok = store.create_ticket(
+            "Customer says QB-1001 never arrived", "order_status", "low", "qb1001"
+        )
+        assert ok == {"ok": True, "ticket_id": "T-0001"}
+        assert store.list_tickets()[0]["order_id"] == "QB-1001"  # normalized
+
+        unknown = store.create_ticket("Missing order", "refund", "high", "QB-9999")
+        assert unknown["ok"] is False and unknown["error"]
+        junk = store.create_ticket("No real ID", "other", "normal", "hello")
+        assert junk["ok"] is False and junk["error"]
+        # No order given at all is fine: the field stays empty (optional, R15)
+        no_order = store.create_ticket("General question", "product_question", "low")
+        assert no_order["ok"] is True
+        assert store.list_tickets()[1]["order_id"] is None
+
+    def test_R16a_category_priority_enumerated(self):
+        """R16-a: all six categories and four priorities are accepted;
+        anything outside the lists (`money`, `asap`) is refused."""
+        store = make_store()
+        categories = ["order_status", "refund", "delivery_problem",
+                      "product_question", "complaint", "other"]
+        for number, category in enumerate(categories):
+            made = store.create_ticket(f"ticket {number}", category, "normal")
+            assert made["ok"] is True, category
+        for number, priority in enumerate(["low", "normal", "high", "urgent"]):
+            made = store.create_ticket(f"priority {number}", "other", priority)
+            assert made["ok"] is True, priority
+
+        bad_category = store.create_ticket("money trouble", "money", "high")
+        assert bad_category["ok"] is False and bad_category["error"]
+        bad_priority = store.create_ticket("rush this", "refund", "asap")
+        assert bad_priority["ok"] is False and bad_priority["error"]
+        # Only the 10 valid ones were stored
+        assert len(store.list_tickets()) == 10
+
+    def test_R17a_ticket_numbers_sequential(self):
+        """R17-a: tickets are numbered T-0001, T-0002, ... in creation order,
+        and a refused attempt never takes a number."""
+        store = make_store()
+        refused = store.create_ticket("", "other", "normal")
+        assert refused["ok"] is False
+
+        first = store.create_ticket("First ticket", "complaint", "urgent")
+        second = store.create_ticket("Second ticket", "refund", "high")
+        assert first["ticket_id"] == "T-0001"
+        assert second["ticket_id"] == "T-0002"
+
+    def test_R18a_two_stores_share_nothing(self):
+        """R18-a: two stores start with zero tickets and zero refunds, and
+        never see each other's records or numbering."""
+        from copilot.store import Store
+
+        one, two = Store(), Store()
+        # Both start empty (R18)
+        assert one.list_tickets() == [] and two.list_tickets() == []
+        assert one.list_refunds() == [] and two.list_refunds() == []
+
+        one.create_ticket("Store one problem", "other", "normal")
+        two.create_ticket("Store two problem", "other", "normal")
+        assert [t["summary"] for t in one.list_tickets()] == ["Store one problem"]
+        assert [t["summary"] for t in two.list_tickets()] == ["Store two problem"]
+
+        # Refund counters are per store too: both start at RF-0001
+        assert one.issue_refund("QB-1001", "F-102", "damaged")["refund_id"] == "RF-0001"
+        assert two.issue_refund("QB-1001", "F-102", "damaged")["refund_id"] == "RF-0001"
+        assert [r["refund_id"] for r in one.list_refunds()] == ["RF-0001"]
+        assert [r["refund_id"] for r in two.list_refunds()] == ["RF-0001"]
+
+    def test_ticket_and_refund_records_have_contract_fields(self):
+        """Contract (TECH-REQUIREMENTS section 4): the listed records expose
+        exactly the agreed fields, and callers cannot mutate store state."""
+        from copilot.store import Store
+
+        store = make_store()
+        store.create_ticket("Check the fields", "refund", "high", "QB-2004")
+        store.issue_refund("QB-2004", "F-102", "damaged")
+
+        ticket = store.list_tickets()[0]
+        assert set(ticket) == {"ticket_id", "summary", "category",
+                               "priority", "order_id"}
+        refund = store.list_refunds()[0]
+        assert set(refund) == {"refund_id", "order_id", "sku", "reason", "amount"}
+        # Fresh dicts each call: mutating the result must not touch the store
+        ticket["summary"] = "tampered"
+        assert store.list_tickets()[0]["summary"] == "Check the fields"

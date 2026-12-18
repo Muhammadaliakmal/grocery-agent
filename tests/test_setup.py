@@ -5,6 +5,8 @@ These tests never touch the network and never need a real API key.
 import json
 from pathlib import Path
 
+import pytest
+
 # Project root: one level above tests/ (works no matter where pytest is started from)
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -28,3 +30,13 @@ def test_setup_settings_come_from_env(monkeypatch):
     # Simulate a different machine's .env value
     monkeypatch.setenv("STORE_TODAY", "2026-01-02")
     assert store_today() == "2026-01-02"
+
+
+def test_setup_missing_store_today_fails_clearly(monkeypatch):
+    """S7: a missing STORE_TODAY is a clear error naming the setting —
+    never a guessed date that could decide a refund wrongly (R11, R29)."""
+    from copilot.config import store_today
+
+    monkeypatch.delenv("STORE_TODAY", raising=False)
+    with pytest.raises(RuntimeError, match="STORE_TODAY"):
+        store_today()
