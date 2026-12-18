@@ -105,7 +105,7 @@ def test_S4_model_built_from_settings(monkeypatch):
     assert isinstance(model.rate_limiter, InMemoryRateLimiter)
     assert model.temperature is None                 # S4: do not set temperature
 
-    # REQUESTS_PER_MINUTE missing falls back to 6 (the .env.example value).
+    # REQUESTS_PER_MINUTE missing falls back to 6.
     _set_model_env(monkeypatch, REQUESTS_PER_MINUTE=None)
     assert get_model().rate_limiter is not None
 
@@ -139,8 +139,11 @@ def test_S4_config_module_runs_real_check(monkeypatch, capsys):
     non-zero instead of a traceback."""
     import runpy
 
-    _set_model_env(monkeypatch, GOOGLE_API_KEY=None)
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    # Never read the local .env here: it may hold a real key, and tests must
+    # never call the real model (AGENTS.md section 9).
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *args, **kwargs: False)
+    _set_model_env(monkeypatch, GOOGLE_API_KEY="")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
     with pytest.raises(SystemExit) as stopped:
         runpy.run_module("copilot.config", run_name="__main__")
     assert stopped.value.code != 0

@@ -1,7 +1,6 @@
 # Secrets: never put these on GitHub
 .env
 .env.*
-!.env.example
 
 # Python and tools
 .venv/
