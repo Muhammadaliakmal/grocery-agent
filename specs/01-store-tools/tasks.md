@@ -18,6 +18,6 @@
 - [x] 12 (R7–R13): Build `check_refund(order_id, sku, reason)` in validation order R7→R8→R9→R10→R11→R13, amount per R12 | Files: `copilot/store.py` | Done when: task 11 tests pass
 - [x] 13 (R13, R14): Write the `issue_refund` tests — re-checks every rule itself, `RF-0001`/`RF-0002` sequential, refused attempt consumes no number, second refund of the same line refused | Files: `tests/test_store.py` | Done when: the tests run and fail
 - [x] 14 (R14): Build `issue_refund(order_id, sku, reason)` — full re-validation first, then append | Files: `copilot/store.py` | Done when: task 13 tests pass
-- [ ] 15 (R15–R17, R18): Write the ticket tests — summary 200 ok / 201 refused / empty refused, order must exist, category and priority enumerated, `T-0001` sequential, two stores share nothing | Files: `tests/test_store.py` | Done when: the tests run and fail
-- [ ] 16 (R15–R17, R18): Build `create_ticket()`, `list_tickets()`, `list_refunds()` | Files: `copilot/store.py` | Done when: task 15 tests pass
-- [ ] Last: run `uv run pytest`, set the spec status to Done, commit the feature on its own branch | Done when: all tests are green and nothing from `.gitignore` is committed
+- [x] 15 (R15–R17, R18): Write the ticket tests — summary 200 ok / 201 refused / empty refused, order must exist, category and priority enumerated, `T-0001` sequential, two stores share nothing | Files: `tests/test_store.py` | Done when: the tests run and fail
+- [x] 16 (R15–R17, R18): Build `create_ticket()`, `list_tickets()`, `list_refunds()` | Files: `copilot/store.py` | Done when: task 15 tests pass
+- [x] Last: run `uv run pytest`, set the spec status to Done, commit the feature on its own branch | Done when: all tests are green and nothing from `.gitignore` is committed

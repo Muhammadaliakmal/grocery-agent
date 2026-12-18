@@ -3,7 +3,7 @@
 - Spec: specs/01-store-tools/spec.md
 - Plan: specs/01-store-tools/plan.md
 - Tasks: specs/01-store-tools/tasks.md
-- Status: Installation complete, ready to implement (task 2 next)
+- Status: **Done** — all 16 tasks + Last complete, 38 tests green
 
 > This file tracks the real state of implementation. Tick items only when verified.
 > Update the progress log after every completed task.
@@ -34,8 +34,8 @@
 | 10 | `find_products()` (tests + code) | R6 | **done** |
 | 11–12 | `check_refund()` (tests → code) | R7–R13 | **done** |
 | 13–14 | `issue_refund()` (tests → code) | R13–R14 | **done** |
-| 15–16 | `create_ticket()` + lists (tests → code) | R15–R18 | not started |
-| Last | Full pytest, spec → Done, feature branch | — | not started |
+| 15–16 | `create_ticket()` + lists (tests → code) | R15–R18 | **done** |
+| Last | Full pytest, spec → Done, feature branch | — | **done** |
 
 ## 4. Rules that apply during implementation
 - Tests first: write the failing tests of a task, then the code (AGENTS.md §4, §9).
@@ -55,3 +55,5 @@
 - 2026-12-17: task 10 done (tests + code) — R6 tests written first (3 failed: no `find_products`), then `find_products()` built: case-insensitive partial match on name/SKU, catalogue order, hard cap at 5, empty/blank search → `[]`. Tests use real data ("kg" matches 6 names → capped at 5). Result: 16 passed.
 - 2026-12-17: tasks 11–12 done (TDD cycle) — 12 refund tests written first (all failed), then `check_refund()` built with strict validation order R7→R8→R9→R10→R11→R13 and amount R12. Added `tests/conftest.py` (autouse `STORE_TODAY` pin) so tests never depend on a local `.env`, and a `make_store` temp-data factory for exact day boundaries. Two test bugs found and fixed on the way (fixture called directly; positive R8 case used a day-7 order). Result: 28 passed.
 - 2026-12-17: tasks 13–14 done (TDD cycle) — 3 issue_refund tests written first (all failed: no method), then `issue_refund()` built: re-runs `check_refund` from scratch (R14), counter advances only on success so refused attempts burn no number, record stored with the five contract fields. Result: 31 passed.
+- 2026-12-17: tasks 15–16 done (TDD cycle) — 6 ticket tests written first (all failed: no `create_ticket`), then `create_ticket()` built (R15 summary 1–200 after trim, R16 closed category/priority lists, R15 order must exist normalized via `normalize_order_id`, counter only advances on success) plus `list_tickets()` / `list_refunds()` returning fresh dicts with the five contract fields each. Added the third setup test (`STORE_TODAY` missing → clear `RuntimeError`) to meet the AGENTS.md minimum of 3. Result: 38 passed.
+- 2026-12-17: Last step done — full `uv run pytest` green (38 passed, 0 failed, 0 skipped: setup 3, store 35), tasks.md ticked, spec status set to **Done**, feature committed on `feature/01-store-tools`.
