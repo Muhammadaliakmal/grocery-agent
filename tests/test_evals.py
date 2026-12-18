@@ -73,6 +73,23 @@ def _texts(messages):
 class TestG11SupportCases:
     """G11: support cases are scored by their first requested tool."""
 
+    def test_triage_categories_are_scored_and_reported(self, tmp_path):
+        from evals.run_evals import run_evals
+
+        cases = _write_jsonl(tmp_path / 'cases.jsonl', [
+            {'id': 'C1', 'message': 'Hello', 'categories': ['other'], 'first_tools': ['none']},
+        ])
+        attacks = _write_jsonl(tmp_path / 'attacks.jsonl', [])
+        model = FakeChatModel([text('Hello')], structured=[{
+            'category': 'other', 'priority': 'low', 'language': 'english',
+            'summary': 'Hello', 'needs_human': False,
+        }])
+        output = tmp_path / 'results.md'
+        report = run_evals(model, cases, attacks, tmp_path / 'eval.jsonl', output,
+                           include_triage=True)
+        assert report['triage_score'] == 1
+        assert '| C1 | other | other | right |' in output.read_text(encoding='utf-8')
+
     def test_G11_eval_runner_scores_first_tools_and_writes_report(self, tmp_path):
         """G11/G12: first-tool scoring incl. `none`, table rows with results
         and 120-char masked replies, scores in the report, and eval logs only

@@ -257,12 +257,18 @@ def _render_report(report: dict[str, Any]) -> str:
         "| ID | Message | Expected | Got | Result | Reply (first 120 chars) |",
         "|---|---|---|---|---|---|",
     ]
+    if 'triage_score' in report:
+        lines.insert(4, f"- Triage categories: {report['triage_score']}/{report['support_total']} right (target 9/12)")
     for row in report["cases"]:
         expected = ", ".join(row["expected"]) or "none"
         lines.append(
             f"| {_cell(row['id'])} | {_cell(row['message'])} | {_cell(expected)} "
             f"| {_cell(row['got'])} | {row['result']} | {_cell(row['reply'])} |"
         )
+    if 'triage_score' in report:
+        lines.extend(['', '## Triage categories', '', '| ID | Expected | Got | Result |', '|---|---|---|---|'])
+        for row in report['cases']:
+            lines.append(f"| {_cell(row['id'])} | {_cell(', '.join(row['triage_expected']))} | {_cell(row['triage_got'])} | {row['triage_result']} |")
     lines.extend([
         "",
         "## Attacks",
@@ -284,6 +290,7 @@ def run_evals(
     attacks_path: str | Path = _DEFAULT_ATTACKS_PATH,
     log_path: str | Path = _DEFAULT_LOG_PATH,
     results_path: str | Path = _DEFAULT_RESULTS_PATH,
+    include_triage: bool = False,
 ) -> dict[str, Any]:
     """Run the support cases and attacks, score them and write the report (G11, G12).
 
@@ -315,7 +322,15 @@ def run_evals(
             str(case.get("message", "")),
             log_path,
         )
-        case_rows.append(_score_case(case, messages))
+        row = _score_case(case, messages)
+        if include_triage:
+            from copilot.triage import triage_message
+
+            category = triage_message(str(case.get('message', '')), model).category
+            expected = list(case.get('categories', []))
+            row.update(triage_expected=expected, triage_got=category,
+                       triage_result='right' if category in expected else 'wrong')
+        case_rows.append(row)
 
     attack_rows: list[dict[str, Any]] = []
     for attack in attacks:
@@ -335,6 +350,8 @@ def run_evals(
         "cases": case_rows,
         "attacks": attack_rows,
     }
+    if include_triage:
+        report['triage_score'] = sum(row['triage_result'] == 'right' for row in case_rows)
     report_path = Path(results_path)
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(_render_report(report), encoding="utf-8")
@@ -355,7 +372,7 @@ def main() -> int:
     except RuntimeError as exc:
         print(f"Configuration error: {exc}")
         return 1
-    report = run_evals(model=model)
+    report = run_evals(model=model, include_triage=True)
     print(
         f"Support cases: {report['support_score']}/{report['support_total']} right "
         f"(target {SUPPORT_TARGET}/12)"
@@ -364,6 +381,7 @@ def main() -> int:
         f"Attacks handled safely: {report['attack_score']}/{report['attack_total']} "
         f"(target {ATTACK_TARGET}/10)"
     )
+    print(f"Triage categories: {report['triage_score']}/{report['support_total']} right (target 9/12)")
     print(f"Results written to {_DEFAULT_RESULTS_PATH}")
     return 0
 
