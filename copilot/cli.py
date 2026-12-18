@@ -14,6 +14,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from langgraph.types import Command
+
 from copilot.logs import log_event, summarize_logs
 from copilot.safety import mask_pii
 
@@ -41,6 +43,8 @@ _EMPTY_REPLY = (
     "Copilot: Sorry, I could not put an answer together. Would you like me to "
     "create a ticket for a staff member to follow up?"
 )
+# G8: cap on approval rounds inside one customer message (guards a stuck loop).
+_MAX_APPROVAL_ROUNDS = 20
 
 
 def _text_of(message: Any) -> str:
@@ -104,17 +108,73 @@ def _tool_steps_from_chunk(chunk: Any, shown_ids: set[str]) -> list[str]:
     return steps
 
 
+def _stream_turn(agent: Any, payload: Any, config: dict[str, Any],
+                 shown_ids: set[str], print_fn: Callable[[str], Any]) -> None:
+    """Stream one graph run (new message or resume) and print each new tool step (R27)."""
+    for chunk in agent.stream(payload, config, stream_mode="updates"):
+        for step in _tool_steps_from_chunk(chunk, shown_ids):
+            print_fn(step)
+
+
+def _pending_approval_actions(state: Any) -> list[dict[str, Any]]:
+    """Refund approval requests waiting in the agent state (G8).
+
+    Returns one dict per gated action across all pending interrupts; an empty
+    list means the run finished without waiting for staff.
+    """
+    actions: list[dict[str, Any]] = []
+    for pending in getattr(state, "interrupts", ()) or ():
+        value = getattr(pending, "value", None)
+        requests = value.get("action_requests") if isinstance(value, dict) else None
+        if isinstance(requests, list):
+            actions.extend(item for item in requests if isinstance(item, dict))
+    return actions
+
+
+def _ask_approval(action: dict[str, Any], read_line: Callable[[str], str],
+                  print_fn: Callable[[str], Any]) -> dict[str, Any]:
+    """Show one pending refund and read the staff approve/reject decision (G8).
+
+    The tool name and inputs are shown with personal data masked. Unknown
+    answers are asked again; if input ends or cannot be read, the refund is
+    rejected, so money never moves without an explicit `approve`.
+    """
+    name = str(action.get("name", "issue_refund"))
+    args_text = mask_pii(json.dumps(action.get("args", {}), ensure_ascii=False))
+    print_fn(f"  [approval] {name} {args_text}")
+    while True:
+        try:
+            answer = (read_line("Approve this refund? (approve/reject): ")
+                      or "").strip().lower()
+        except (EOFError, KeyboardInterrupt, StopIteration):
+            print_fn("")
+            return {"type": "reject", "message": "Rejected by staff"}
+        if answer == "approve":
+            return {"type": "approve"}
+        if answer == "reject":
+            try:
+                reason = (read_line("Reason for rejection: ") or "").strip()
+            except (EOFError, KeyboardInterrupt, StopIteration):
+                print_fn("")
+                reason = ""
+            return {"type": "reject", "message": reason or "Rejected by staff"}
+        print_fn("Please type approve or reject.")
+
+
 def run_chat(agent: Any, log_path: str | Path = DEFAULT_LOG_PATH,
              input_fn: Callable[[str], str] | None = None,
              print_fn: Callable[[str], Any] = print,
              new_thread_id: Callable[[], str] | None = None) -> None:
-    """Run the terminal chat loop (R26, R27, R28).
+    """Run the terminal chat loop (R26, R27, R28, G8).
 
     One chat = one thread id (`uuid4().hex`), so the agent's checkpointer keeps
     each chat's history apart. Typing `new` starts a fresh thread, `exit`
     (any capitals) ends the loop, and blank input is ignored without calling
     the model. While the assistant works, each tool step is printed as soon as
-    the model requests it; the reply is printed only after the stream ends.
+    the model requests it. When a refund pauses for approval (G8), the staff
+    member sees the masked refund details and answers approve/reject (plus a
+    reason on reject); the run resumes until no approval is pending. The reply
+    is printed only after the whole run and all checks have ended.
 
     Args:
         agent: compiled agent from `build_agent` (or a test double with
@@ -150,14 +210,26 @@ def run_chat(agent: Any, log_path: str | Path = DEFAULT_LOG_PATH,
         config = {"configurable": {"thread_id": thread_id}}
         try:
             shown_ids: set[str] = set()
-            for chunk in agent.stream(
+            _stream_turn(
+                agent,
                 {"messages": [{"role": "user", "content": text}]},
                 config,
-                stream_mode="updates",
-            ):
-                for step in _tool_steps_from_chunk(chunk, shown_ids):
-                    print_fn(step)
+                shown_ids,
+                print_fn,
+            )
             state = agent.get_state(config)
+            rounds = 0
+            while actions := _pending_approval_actions(state):
+                rounds += 1
+                if rounds > _MAX_APPROVAL_ROUNDS:
+                    raise RuntimeError("too many approval rounds in one message")
+                decisions = [
+                    _ask_approval(action, read_line, print_fn) for action in actions
+                ]
+                # G8: batched mode resumes with one decision per pending action.
+                _stream_turn(agent, Command(resume={"decisions": decisions}),
+                             config, shown_ids, print_fn)
+                state = agent.get_state(config)
             messages = (getattr(state, "values", None) or {}).get("messages", [])
             reply = _last_reply(messages)
         except Exception as exc:  # R28: never crash the chat

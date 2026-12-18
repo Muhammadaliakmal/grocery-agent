@@ -40,6 +40,27 @@ def tool_call(name: str, args: dict[str, Any], call_id: str | None = None) -> AI
     )
 
 
+def multi_tool_call(*calls: tuple[str, dict[str, Any]]) -> AIMessage:
+    """Return a scripted reply that asks the agent to run several tools (S6, G8).
+
+    Args:
+        *calls: `(name, args)` pairs in the order the model requests them.
+            Each call gets its own unique id so the results match up.
+    """
+    return AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": name,
+                "args": dict(args),
+                "id": f"call_{uuid4().hex[:8]}",
+                "type": "tool_call",
+            }
+            for name, args in calls
+        ],
+    )
+
+
 class FakeChatModel(BaseChatModel):
     """Chat model that plays back scripted replies without any network call.
 

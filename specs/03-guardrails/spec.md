@@ -1,7 +1,7 @@
 # Spec: Guardrails and evals
 
 - Feature: 03 Guardrails and evals
-- Status: Draft
+- Status: Done
 - Plan: specs/03-guardrails/plan.md
 - Tasks: specs/03-guardrails/tasks.md
 
