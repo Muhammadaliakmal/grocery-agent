@@ -236,3 +236,149 @@ class TestAgentBehaviour:
             {"messages": [{"role": "user", "content": "Anyone there?"}]}, config
         )
         assert second["messages"][-1].content == "Still here and happy to help."
+
+
+class TestCliChat:
+    """R27, R28, L8: the terminal chat and log commands."""
+
+    def test_R27_chat_shows_tool_steps_then_final_reply(self, tmp_path):
+        """R27: while the assistant works, each tool step is shown; the reply
+        is printed only after the run ends; blank input is ignored."""
+        from copilot.cli import run_chat
+        from tests.fakes import text, tool_call
+
+        agent, model, _store, log_path = _build(
+            [
+                tool_call("get_order", {"order_id": "QB-1001"}),
+                text("Order QB-1001 was delivered on 2026-12-20."),
+            ],
+            tmp_path,
+        )
+        inputs = iter(["Where is my order QB-1001?", "   ", "exit"])
+        output = []
+        run_chat(agent, log_path=log_path,
+                 input_fn=lambda _prompt="": next(inputs), print_fn=output.append)
+
+        tool_index = next(i for i, line in enumerate(output)
+                          if "[tool] get_order" in line)
+        reply_index = next(i for i, line in enumerate(output)
+                           if line == "Copilot: Order QB-1001 was delivered on 2026-12-20.")
+        assert tool_index < reply_index          # tool step first, reply last
+        assert '"QB-1001"' in output[tool_index]  # the tool's inputs are shown
+        # Blank input never called the model: 2 calls for one turn (tool + reply).
+        assert len(model.seen) == 2
+
+    def test_R27b_new_starts_fresh_chat_and_exit_ends(self, tmp_path):
+        """R27: `new` starts a chat with an empty history (new thread id);
+        `exit` ends the loop so nothing after it is processed."""
+        from copilot.cli import run_chat
+        from tests.fakes import text
+
+        agent, model, _store, log_path = _build(
+            [text("Reply in chat one."), text("Reply in chat two.")], tmp_path
+        )
+        inputs = iter(["Hello chat one", "new", "Hello chat two", "exit", "never read"])
+        output = []
+        run_chat(agent, log_path=log_path,
+                 input_fn=lambda _prompt="": next(inputs), print_fn=output.append)
+
+        assert "New chat started." in output
+        assert "Copilot: Reply in chat one." in output
+        assert "Copilot: Reply in chat two." in output
+        assert len(model.seen) == 2              # "never read" was not processed
+
+        # The first model call of the new chat carries none of the old chat.
+        new_chat_texts = [m.content for m in model.seen[1]]
+        assert "Hello chat two" in new_chat_texts
+        assert "Hello chat one" not in new_chat_texts
+        assert "Reply in chat one." not in new_chat_texts
+
+        # Logs show two different thread ids — one per chat.
+        thread_ids = {line["thread_id"] for line in _log_lines(log_path)
+                      if "thread_id" in line}
+        assert len(thread_ids) == 2
+
+    def test_R27c_chat_error_apologises_and_continues(self, tmp_path):
+        """R28: when a run breaks, the chat logs an error, apologises, offers a
+        ticket and keeps going with the next message instead of crashing."""
+        from types import SimpleNamespace
+
+        from langchain_core.messages import AIMessage
+
+        from copilot.cli import run_chat
+
+        class _FlakyAgent:
+            """First stream call breaks; the next one answers normally."""
+
+            def __init__(self):
+                self.calls = 0
+
+            def stream(self, _payload, _config, stream_mode="updates"):
+                self.calls += 1
+                if self.calls == 1:
+                    raise ConnectionError("model unreachable")
+                yield {"model": {"messages": [AIMessage("All good now.")]}}
+
+            def get_state(self, _config):
+                return SimpleNamespace(values={"messages": [AIMessage("All good now.")]})
+
+        log_path = tmp_path / "copilot.jsonl"
+        inputs = iter(["first message", "second message", "exit"])
+        output = []
+        run_chat(_FlakyAgent(), log_path=log_path,
+                 input_fn=lambda _prompt="": next(inputs), print_fn=output.append)
+
+        assert any("Sorry, something went wrong" in line for line in output)
+        assert "Copilot: All good now." in output
+        error_lines = [line for line in _log_lines(log_path) if line["event"] == "error"]
+        assert error_lines and error_lines[0]["where"] == "chat"
+        assert "ConnectionError" in error_lines[0]["error"]
+
+    def test_L8_logs_command_prints_summary_and_last_lines(self, tmp_path, capsys,
+                                                           monkeypatch):
+        """L8/L7: `logs` prints the eight summary counts; `logs --last 2`
+        prints the last two events readable, one per line; a bad --last value
+        is refused clearly; a missing file is handled politely."""
+        import copilot.cli as cli
+        from copilot.logs import log_event
+
+        log_path = tmp_path / "copilot.jsonl"
+        monkeypatch.setattr(cli, "DEFAULT_LOG_PATH", log_path)
+
+        # Missing file first: summary all zeros, last-lines polite message.
+        assert cli.main(["logs"]) == 0
+        summary_out = capsys.readouterr().out
+        assert ": 0" in summary_out
+        assert cli.main(["logs", "--last", "5"]) == 0
+        assert "No log entries" in capsys.readouterr().out
+
+        # Now write three events and read them back through the command.
+        log_event(log_path, "message_in", thread_id="abcdef123456",
+                  text="hello there", chars=11)
+        log_event(log_path, "tool_call", thread_id="abcdef123456", tool="get_order",
+                  args={"order_id": "QB-1001"}, ok=True, ms=4)
+        log_event(log_path, "error", thread_id="abcdef123456",
+                  where="tool:get_order", error="RuntimeError: boom")
+
+        assert cli.main(["logs"]) == 0
+        summary_out = capsys.readouterr().out
+        for label in ["messages in", "messages out", "tool calls", "tool errors",
+                      "blocked", "refunds approved", "refunds rejected", "errors"]:
+            assert label in summary_out
+        assert "messages in" in summary_out and " 1" in summary_out
+
+        assert cli.main(["logs", "--last", "2"]) == 0
+        last_out = capsys.readouterr().out.strip().splitlines()
+        assert len(last_out) == 2
+        assert "tool_call" in last_out[0]
+        assert "get_order" in last_out[0] and "QB-1001" in last_out[0]
+        assert "error" in last_out[1] and "RuntimeError: boom" in last_out[1]
+        assert "thread=abcdef12" in last_out[0]  # readable, short thread id
+
+        # `logs --last 20` with more lines than exist prints what is there.
+        assert cli.main(["logs", "--last", "20"]) == 0
+        assert len(capsys.readouterr().out.strip().splitlines()) == 3
+
+        # A non-positive --last value is refused with a clear message.
+        assert cli.main(["logs", "--last", "0"]) == 1
+        assert "--last" in capsys.readouterr().out
