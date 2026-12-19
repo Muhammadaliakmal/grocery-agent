@@ -13,6 +13,7 @@ specs/
   04-triage/
   05-backend-api/
   06-frontend/
+  07-clerk-auth/
 ```
 
 - `_templates/` has empty files to copy.

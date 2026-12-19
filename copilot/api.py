@@ -14,16 +14,18 @@ Run it with:
 import os
 import threading
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import AIMessage
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 
+from copilot.auth import AuthError, build_clerk_verifier
 from copilot.cli import DEFAULT_LOG_PATH, format_log_line
 from copilot.logs import log_event, summarize_logs
 from copilot.safety import mask_pii
@@ -169,6 +171,8 @@ def create_app(
     store: Any = None,
     log_path: str | Path = DEFAULT_LOG_PATH,
     static_dir: str | Path | None = None,
+    token_verifier: Callable[[str], dict[str, Any]] | None = None,
+    require_auth: bool | None = None,
 ) -> FastAPI:
     """Build the FastAPI app around one copilot agent, store and log file.
 
@@ -180,7 +184,20 @@ def create_app(
         log_path: JSON Lines log file written by the agent and API errors.
         static_dir: built frontend folder to serve at `/`; `None` uses
             `frontend/dist` when it exists.
+        token_verifier: optional bearer-token verifier injected by tests; when
+            omitted, `CLERK_ISSUER` turns on Clerk verification for the API.
+        require_auth: explicitly turn bearer auth on or off; `None` enables it
+            when `CLERK_ISSUER` is set or a `token_verifier` is passed.
     """
+    if require_auth is None:
+        require_auth = token_verifier is not None or bool(
+            os.getenv("CLERK_ISSUER", "").strip()
+        )
+    if require_auth and token_verifier is None:
+        token_verifier = build_clerk_verifier()
+    if not require_auth:
+        token_verifier = None
+
     app = FastAPI(title="QuickBasket Support Copilot API", version="0.1.0")
     app.add_middleware(
         CORSMiddleware,
@@ -191,6 +208,26 @@ def create_app(
     )
     runtime: dict[str, Any] = {"agent": None, "store": store, "model": model}
     lock = threading.Lock()
+
+    def current_staff(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+        """Require a valid Clerk bearer token on protected API routes."""
+        if not require_auth or token_verifier is None:
+            return {}
+        scheme, _, token = (authorization or "").partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            raise HTTPException(
+                status_code=401,
+                detail="Sign in required.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        try:
+            return token_verifier(token.strip())
+        except AuthError as exc:
+            raise HTTPException(
+                status_code=401,
+                detail=str(exc) or "Invalid or expired session.",
+                headers={"WWW-Authenticate": "Bearer"},
+            ) from exc
 
     def ensure_store() -> Any:
         """Return the shared store, building the default one on first use."""
@@ -259,7 +296,10 @@ def create_app(
         return {"status": "ok"}
 
     @app.post("/api/chat")
-    def chat(body: ChatRequest) -> dict[str, Any]:
+    def chat(
+        body: ChatRequest,
+        _staff: dict[str, Any] = Depends(current_staff),
+    ) -> dict[str, Any]:
         """Run one customer message and return the reply, tool steps and any pending approval."""
         with lock:
             try:
@@ -277,7 +317,11 @@ def create_app(
             return turn_response(thread_id, state, steps)
 
     @app.post("/api/chat/{thread_id}/approval")
-    def approval(thread_id: str, body: ApprovalRequest) -> dict[str, Any]:
+    def approval(
+        thread_id: str,
+        body: ApprovalRequest,
+        _staff: dict[str, Any] = Depends(current_staff),
+    ) -> dict[str, Any]:
         """Resume a paused refund with staff approve/reject decisions (G8)."""
         with lock:
             try:
@@ -316,13 +360,16 @@ def create_app(
             return turn_response(thread_id, state, steps)
 
     @app.get("/api/logs/summary")
-    def logs_summary() -> dict[str, int]:
+    def logs_summary(
+        _staff: dict[str, Any] = Depends(current_staff),
+    ) -> dict[str, int]:
         """Return the eight log summary counts staff read (L7)."""
         return summarize_logs(log_path)
 
     @app.get("/api/logs/recent")
     def logs_recent(
         last: int = Query(default=20, ge=1, le=_MAX_LOG_LINES),
+        _staff: dict[str, Any] = Depends(current_staff),
     ) -> dict[str, Any]:
         """Return the last `last` log lines in the readable CLI format (L8)."""
         path = Path(log_path)
@@ -335,7 +382,9 @@ def create_app(
         return {"lines": [format_log_line(line) for line in lines[-last:]]}
 
     @app.get("/api/staff/overview")
-    def staff_overview() -> dict[str, Any]:
+    def staff_overview(
+        _staff: dict[str, Any] = Depends(current_staff),
+    ) -> dict[str, Any]:
         """Return this run's tickets and refunds for the staff panel (R18)."""
         with lock:
             try:

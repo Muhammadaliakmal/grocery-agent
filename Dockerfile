@@ -3,7 +3,10 @@ WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend/ ./
-RUN npm run build
+# Optional Clerk sign-in: this publishable key is public and is baked into the
+# static bundle only when supplied at build time. Never pass a secret here.
+ARG VITE_CLERK_PUBLISHABLE_KEY=
+RUN VITE_CLERK_PUBLISHABLE_KEY="$VITE_CLERK_PUBLISHABLE_KEY" npm run build
 
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

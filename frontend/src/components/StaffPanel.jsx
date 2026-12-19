@@ -20,11 +20,11 @@ function formatReason(value) {
   return String(value || '').replaceAll('_', ' ')
 }
 
-async function fetchAll() {
+async function fetchAll(getToken) {
   const [summaryData, recentData, overviewData] = await Promise.all([
-    fetchLogSummary(),
-    fetchRecentLogs(20),
-    fetchStaffOverview(),
+    fetchLogSummary(getToken),
+    fetchRecentLogs(20, getToken),
+    fetchStaffOverview(getToken),
   ])
   return {
     summary: summaryData,
@@ -33,7 +33,7 @@ async function fetchAll() {
   }
 }
 
-function StaffPanel({ open, refreshKey, onClose }) {
+function StaffPanel({ open, refreshKey, onClose, getToken = null }) {
   const [summary, setSummary] = useState(null)
   const [recent, setRecent] = useState([])
   const [overview, setOverview] = useState({ tickets: [], refunds: [] })
@@ -45,7 +45,7 @@ function StaffPanel({ open, refreshKey, onClose }) {
       return undefined
     }
     let active = true
-    fetchAll()
+    fetchAll(getToken)
       .then((data) => {
         if (!active) {
           return
@@ -63,13 +63,13 @@ function StaffPanel({ open, refreshKey, onClose }) {
     return () => {
       active = false
     }
-  }, [open, refreshKey])
+  }, [open, refreshKey, getToken])
 
   async function refresh() {
     setLoading(true)
     setError('')
     try {
-      const data = await fetchAll()
+      const data = await fetchAll(getToken)
       setSummary(data.summary)
       setRecent(data.recent)
       setOverview(data.overview)

@@ -4,6 +4,42 @@
   flex-direction: column;
 }
 
+/* ---------- Clerk sign-in ---------- */
+.auth-screen {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.auth-card {
+  width: min(100%, 430px);
+  text-align: center;
+}
+
+.auth-card .brand-mark {
+  margin: 0 auto 14px;
+}
+
+.auth-card h1 {
+  margin: 0;
+  font-size: 22px;
+  color: var(--green-900);
+  letter-spacing: -0.01em;
+}
+
+.auth-card > p {
+  margin: 8px auto 18px;
+  max-width: 360px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.auth-loading {
+  color: var(--muted);
+  font-size: 14px;
+}
+
 /* ---------- Header ---------- */
 .topbar {
   display: flex;
