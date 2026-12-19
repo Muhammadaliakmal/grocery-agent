@@ -150,3 +150,12 @@ def test_S4_config_module_runs_real_check(monkeypatch, capsys):
     captured = capsys.readouterr()
     assert "GOOGLE_API_KEY" in (captured.out + captured.err)
     assert "Traceback" not in (captured.out + captured.err)
+
+
+def test_S5_reply_text_joins_content_blocks():
+    """S5: the config check prints readable text even when Gemini returns blocks."""
+    from copilot.config import _reply_text
+
+    assert _reply_text("Hello") == "Hello"
+    blocks = [{"type": "text", "text": "Hello"}, {"type": "text", "text": "team"}]
+    assert _reply_text(blocks) == "Hello team"
