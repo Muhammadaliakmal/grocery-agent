@@ -140,21 +140,17 @@ function App({ getToken = null, onSignOut = null }) {
           </span>
           <div>
             <h1>QuickBasket Copilot</h1>
-            <p>Support staff desk</p>
+            <p>Customer care workspace</p>
           </div>
         </div>
         <div className="topbar-actions">
-          <span className="status-pill">
-            <span className="status-dot" aria-hidden="true" />
-            Guardrails on
-          </span>
           <button
             type="button"
             className="btn ghost"
             onClick={startNewChat}
             disabled={busy}
           >
-            New chat
+            <span aria-hidden="true">＋</span> New conversation
           </button>
           <button
             type="button"
@@ -162,7 +158,7 @@ function App({ getToken = null, onSignOut = null }) {
             onClick={() => setStaffOpen((value) => !value)}
             aria-expanded={staffOpen}
           >
-            Staff panel
+            <span aria-hidden="true">▤</span> Activity
           </button>
           {onSignOut && (
             <button type="button" className="btn ghost" onClick={() => onSignOut()}>
@@ -174,20 +170,24 @@ function App({ getToken = null, onSignOut = null }) {
 
       <div className="workspace">
         <main className="chat-panel">
+          <div className="conversation-bar">
+            <div className="conversation-context">
+              <span className="eyebrow">SUPPORT DESK <span className="status-dot" aria-hidden="true" /></span>
+              <strong>{threadId ? `Conversation ${threadId.slice(0, 8)}` : 'New conversation'}</strong>
+            </div>
+            <div className="privacy-note"><span aria-hidden="true">●</span> Customer details are protected</div>
+          </div>
           <div className="messages" aria-live="polite">
             {messages.length === 0 && (
               <div className="empty-state">
-                <div className="empty-badge" aria-hidden="true">
-                  QB
-                </div>
-                <h2>How can I help the customer today?</h2>
+                <div className="welcome-kicker"><span className="welcome-spark" aria-hidden="true">✳</span> QUICKBASKET SUPPORT</div>
+                <h2>How can we help<br />your customer today?</h2>
                 <p>
-                  Ask about an order, product, delivery or refund. Replies follow
-                  the store policies, personal data stays masked, and every refund
-                  pauses for your approval before any money moves.
+                  Get a clear, policy-aware answer for orders, products, delivery and refunds.
                 </p>
+                <div className="suggestion-heading">START WITH A COMMON REQUEST</div>
                 <div className="suggestions">
-                  {SUGGESTIONS.map((suggestion) => (
+                  {SUGGESTIONS.map((suggestion, index) => (
                     <button
                       type="button"
                       className="suggestion"
@@ -195,16 +195,13 @@ function App({ getToken = null, onSignOut = null }) {
                       disabled={locked}
                       onClick={() => submitMessage(suggestion)}
                     >
-                      {suggestion}
+                      <span className="suggestion-icon" aria-hidden="true">{['↗', '⌕', '↺', '!'][index]}</span>
+                      <span>{suggestion}</span>
+                      <span className="suggestion-arrow" aria-hidden="true">→</span>
                     </button>
                   ))}
                 </div>
-                <ul className="capability-list">
-                  <li>Orders &amp; delivery status</li>
-                  <li>Product prices &amp; stock</li>
-                  <li>Refund checks &amp; staff approval</li>
-                  <li>Support tickets &amp; question logs</li>
-                </ul>
+                <div className="welcome-footnote"><span className="status-dot" aria-hidden="true" /> Refunds always pause for your approval</div>
               </div>
             )}
 
@@ -217,10 +214,11 @@ function App({ getToken = null, onSignOut = null }) {
                 <span className="avatar" aria-hidden="true">
                   QB
                 </span>
-                <div className="bubble typing" aria-label="Copilot is thinking">
+                <div className="bubble typing" role="status" aria-label="Copilot is preparing a response">
                   <span />
                   <span />
                   <span />
+                  <small>Checking the right details…</small>
                 </div>
               </div>
             )}
@@ -275,7 +273,7 @@ function App({ getToken = null, onSignOut = null }) {
               className="btn primary send-btn"
               disabled={locked || !input.trim()}
             >
-              Send
+              Send <span aria-hidden="true">↑</span>
             </button>
           </form>
           <p className={`composer-hint ${tooLong ? 'warn' : ''}`}>
