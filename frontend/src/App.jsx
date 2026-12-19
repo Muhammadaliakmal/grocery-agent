@@ -169,6 +169,26 @@ function App({ getToken = null, onSignOut = null }) {
       </header>
 
       <div className="workspace">
+        <nav className="support-rail" aria-label="Support workspace">
+          <div className="rail-section-label">WORKSPACE</div>
+          <button className="rail-link selected" type="button" aria-current="page">
+            <span className="rail-icon" aria-hidden="true">▣</span><span>Copilot</span><span className="rail-indicator" />
+          </button>
+          <button className={`rail-link ${staffOpen ? 'selected' : ''}`} type="button" onClick={() => setStaffOpen((value) => !value)} aria-expanded={staffOpen}>
+            <span className="rail-icon" aria-hidden="true">▤</span><span>Activity &amp; logs</span>
+          </button>
+          <div className="rail-divider" />
+          <div className="rail-section-label">QUICK ACTIONS</div>
+          <button className="rail-action" type="button" onClick={startNewChat} disabled={busy}>
+            <span aria-hidden="true">＋</span> Start a new chat
+          </button>
+          <div className="rail-spacer" />
+          <div className="rail-security">
+            <span className="security-icon" aria-hidden="true">✓</span>
+            <strong>Protected workspace</strong>
+            <p>Personal details are masked. Refunds always wait for staff approval.</p>
+          </div>
+        </nav>
         <main className="chat-panel">
           <div className="conversation-bar">
             <div className="conversation-context">
@@ -284,6 +304,21 @@ function App({ getToken = null, onSignOut = null }) {
                 : 'Enter to send · Shift+Enter for a new line · Refunds always need staff approval.'}
           </p>
         </main>
+
+        <aside className="guidance-panel" aria-label="Support guidance">
+          <div className="guidance-topline"><span>YOUR DESK</span><span className="guidance-live"><i /> READY</span></div>
+          <h2>Support, made clearer.</h2>
+          <p className="guidance-intro">QuickBasket Copilot helps you resolve customer questions with the right store information.</p>
+          <div className="guidance-rule" />
+          <h3>What you can do</h3>
+          <ul className="guidance-list">
+            <li><span className="guidance-symbol">01</span><span><b>Find order details</b><small>Check status and delivery information</small></span></li>
+            <li><span className="guidance-symbol">02</span><span><b>Check products</b><small>Look up current price and availability</small></span></li>
+            <li><span className="guidance-symbol">03</span><span><b>Review refunds</b><small>Verify eligibility before deciding</small></span></li>
+            <li><span className="guidance-symbol">04</span><span><b>Escalate issues</b><small>Create a ticket when a person is needed</small></span></li>
+          </ul>
+          <div className="guidance-note"><span aria-hidden="true">i</span><p>Copilot responses follow store policy. Review the details before replying to a customer.</p></div>
+        </aside>
 
         {staffOpen && (
           <button

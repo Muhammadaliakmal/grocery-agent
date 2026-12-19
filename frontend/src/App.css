@@ -1171,3 +1171,63 @@
   .empty-state h2 { font-size:30px; }
   .send-btn { min-width:68px; padding-inline:10px; }
 }
+
+/* Three-part support workspace: navigation, live conversation, and guidance. */
+.workspace {
+  display:grid;
+  grid-template-columns: 196px minmax(420px,1fr) 240px;
+  align-items:stretch;
+  gap:16px;
+  max-width:1600px;
+  padding:24px clamp(18px,2.5vw,38px);
+}
+.support-rail, .guidance-panel {
+  height:calc(100svh - 124px);
+  min-height:500px;
+  background:#fff;
+  border:1px solid #e3e8e3;
+  border-radius:10px;
+}
+.support-rail { display:flex; flex-direction:column; padding:18px 11px 12px; }
+.rail-section-label { padding:7px 10px 9px; color:#96a098; font-size:9px; font-weight:750; letter-spacing:.13em; }
+.rail-link { position:relative; display:flex; align-items:center; gap:10px; width:100%; min-height:40px; margin:2px 0; padding:0 10px; border:0; border-radius:6px; background:transparent; color:#647168; text-align:left; font-size:12px; font-weight:560; }
+.rail-link:hover { background:#f5f8f5; color:#234b34; }
+.rail-link.selected { background:#edf5ef; color:#175d3d; font-weight:680; }
+.rail-icon { display:grid; place-items:center; width:20px; color:#588269; font-size:15px; }
+.rail-indicator { position:absolute; right:9px; width:6px; height:6px; border-radius:50%; background:#348458; }
+.rail-divider { height:1px; margin:14px 8px; background:#edf0ed; }
+.rail-action { display:flex; align-items:center; gap:9px; min-height:38px; padding:0 10px; border:1px solid #e4e9e4; border-radius:6px; background:#fff; color:#3c5142; text-align:left; font-size:11px; }
+.rail-action span { color:#267047; font-size:17px; }
+.rail-spacer { flex:1; }
+.rail-security { padding:12px 10px; border:1px solid #e5eee7; border-radius:7px; background:#f7faf7; }
+.security-icon { display:grid; place-items:center; width:22px; height:22px; margin-bottom:9px; border-radius:50%; background:#e4f0e7; color:#246641; font-size:12px; font-weight:800; }
+.rail-security strong { color:#34513e; font-size:10px; }
+.rail-security p { margin:5px 0 0; color:#7b887e; font-size:10px; line-height:1.55; }
+.guidance-panel { padding:19px 15px; }
+.guidance-topline { display:flex; align-items:center; justify-content:space-between; color:#8c978e; font-size:8px; font-weight:750; letter-spacing:.12em; }
+.guidance-live { display:flex; align-items:center; gap:5px; color:#388158; font-size:8px; letter-spacing:.06em; }
+.guidance-live i { width:5px; height:5px; border-radius:50%; background:#3d9662; }
+.guidance-panel h2 { margin:24px 0 8px; color:#20362a; font-size:19px; line-height:1.2; letter-spacing:-.04em; }
+.guidance-intro { margin:0; color:#78847b; font-size:11px; line-height:1.65; }
+.guidance-rule { height:1px; margin:20px 0 17px; background:#edf0ed; }
+.guidance-panel h3 { margin:0 0 13px; color:#7c887f; font-size:9px; font-weight:750; letter-spacing:.1em; text-transform:uppercase; }
+.guidance-list { display:flex; flex-direction:column; gap:15px; list-style:none; margin:0; padding:0; }
+.guidance-list li { display:flex; align-items:flex-start; gap:9px; }
+.guidance-symbol { display:grid; place-items:center; flex:0 0 24px; height:24px; border-radius:6px; background:#f0f5f1; color:#48805e; font-size:8px; font-weight:750; }
+.guidance-list b, .guidance-list small { display:block; }
+.guidance-list b { margin:1px 0 3px; color:#405247; font-size:10px; font-weight:650; }
+.guidance-list small { color:#89948c; font-size:9px; line-height:1.45; }
+.guidance-note { display:flex; gap:8px; margin-top:24px; padding:10px; border-radius:6px; background:#f6f8f5; }
+.guidance-note > span { display:grid; place-items:center; flex:0 0 15px; height:15px; border:1px solid #b9c9bd; border-radius:50%; color:#557c61; font-size:9px; }
+.guidance-note p { margin:0; color:#758078; font-size:9px; line-height:1.55; }
+.chat-panel { height:calc(100svh - 124px); min-height:500px; }
+
+@media(max-width:1200px) {
+  .workspace { grid-template-columns:170px minmax(0,1fr); }
+  .guidance-panel { display:none; }
+}
+@media(max-width:760px) {
+  .workspace { display:block; padding:10px; }
+  .support-rail { display:none; }
+  .chat-panel { height:calc(100svh - 96px); min-height:0; }
+}
