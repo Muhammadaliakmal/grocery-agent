@@ -1222,9 +1222,19 @@
 .guidance-note p { margin:0; color:#758078; font-size:9px; line-height:1.55; }
 .chat-panel { height:calc(100svh - 124px); min-height:500px; }
 
+/* Keep the work surface focused: navigation plus conversation, without a static help column. */
+.workspace { grid-template-columns: 190px minmax(0,1fr); max-width:1380px; }
+.guidance-panel { display:none; }
+.chat-panel { max-width: none; }
+.empty-state { max-width:790px; }
+.empty-state > p { max-width:520px; }
+.suggestions { max-width:760px; }
+.support-rail { background:#f9fbf9; }
+.rail-security { margin:0 1px; }
+.privacy-note, .welcome-footnote { display:none; }
+
 @media(max-width:1200px) {
   .workspace { grid-template-columns:170px minmax(0,1fr); }
-  .guidance-panel { display:none; }
 }
 @media(max-width:760px) {
   .workspace { display:block; padding:10px; }

@@ -195,7 +195,6 @@ function App({ getToken = null, onSignOut = null }) {
               <span className="eyebrow">SUPPORT DESK <span className="status-dot" aria-hidden="true" /></span>
               <strong>{threadId ? `Conversation ${threadId.slice(0, 8)}` : 'New conversation'}</strong>
             </div>
-            <div className="privacy-note"><span aria-hidden="true">●</span> Customer details are protected</div>
           </div>
           <div className="messages" aria-live="polite">
             {messages.length === 0 && (
@@ -221,7 +220,6 @@ function App({ getToken = null, onSignOut = null }) {
                     </button>
                   ))}
                 </div>
-                <div className="welcome-footnote"><span className="status-dot" aria-hidden="true" /> Refunds always pause for your approval</div>
               </div>
             )}
 
@@ -304,21 +302,6 @@ function App({ getToken = null, onSignOut = null }) {
                 : 'Enter to send · Shift+Enter for a new line · Refunds always need staff approval.'}
           </p>
         </main>
-
-        <aside className="guidance-panel" aria-label="Support guidance">
-          <div className="guidance-topline"><span>YOUR DESK</span><span className="guidance-live"><i /> READY</span></div>
-          <h2>Support, made clearer.</h2>
-          <p className="guidance-intro">QuickBasket Copilot helps you resolve customer questions with the right store information.</p>
-          <div className="guidance-rule" />
-          <h3>What you can do</h3>
-          <ul className="guidance-list">
-            <li><span className="guidance-symbol">01</span><span><b>Find order details</b><small>Check status and delivery information</small></span></li>
-            <li><span className="guidance-symbol">02</span><span><b>Check products</b><small>Look up current price and availability</small></span></li>
-            <li><span className="guidance-symbol">03</span><span><b>Review refunds</b><small>Verify eligibility before deciding</small></span></li>
-            <li><span className="guidance-symbol">04</span><span><b>Escalate issues</b><small>Create a ticket when a person is needed</small></span></li>
-          </ul>
-          <div className="guidance-note"><span aria-hidden="true">i</span><p>Copilot responses follow store policy. Review the details before replying to a customer.</p></div>
-        </aside>
 
         {staffOpen && (
           <button
