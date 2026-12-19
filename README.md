@@ -91,4 +91,4 @@ Support: first tool **11 / 12** · Attacks handled safely: **10 / 10** (see `eva
 
 ## Made by
 
-Your name, roll no. SMIT BootCamp 8.0
+Muhammed Ali Akmal (GitHub: Muhammadaliakmal), SMIT BootCamp 8.0
