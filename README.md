@@ -66,6 +66,8 @@ For a single-service deployment, build the included Dockerfile. Set `GOOGLE_API_
 
 For separate deployments, run `uv sync --locked --no-dev` and start the backend with `uv run uvicorn copilot.api:app --host 0.0.0.0 --port $PORT` on a Linux host. Configure `FRONTEND_ORIGINS` with the exact frontend origin, without a trailing slash; multiple origins can be comma-separated. Build the frontend with `npm ci` and `npm run build`, setting `VITE_API_URL` to the backend's HTTPS origin and (if used) `VITE_CLERK_PUBLISHABLE_KEY` at build time, then publish `frontend/dist` as a static site. Verify `/api/health` and a chat after deployment.
 
+To host both sides on Vercel, create two projects from this GitHub repo. The backend project uses the repository root (Vercel detects FastAPI from `[tool.vercel] entrypoint = "copilot.api:app"`): set `GOOGLE_API_KEY`, `MODEL`, `STORE_TODAY`, `CLERK_ISSUER`, and later `FRONTEND_ORIGINS` to the frontend project's URL. The frontend project uses root directory `frontend` with build command `npm run build` and output `dist`: set `VITE_API_URL` to the backend project's URL and `VITE_CLERK_PUBLISHABLE_KEY` at build time, then redeploy after changing them. Vercel runs the backend as serverless functions, so in-memory store data, chat threads, and pending refund approvals may be lost between invocations or cold starts; use one region and treat approval flows with care, or deploy the Dockerfile to a single long-running service for reliable demo behavior.
+
 ### Terminal chat and logs
 
 ```powershell
