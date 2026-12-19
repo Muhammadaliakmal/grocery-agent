@@ -18,7 +18,7 @@ load_dotenv()
 # S4: a few retries for short network hiccups. The temperature is never set:
 # Google advises keeping Gemini 3 models at their default (1.0).
 _MAX_RETRIES = 3
-# S4: REQUESTS_PER_MINUTE falls back to the .env.example value of 6.
+# S4: REQUESTS_PER_MINUTE falls back to 6 when missing or blank.
 _DEFAULT_REQUESTS_PER_MINUTE = "6"
 
 
@@ -35,8 +35,7 @@ def store_today() -> str:
     today = os.getenv("STORE_TODAY", "").strip()
     if not today:
         raise RuntimeError(
-            "STORE_TODAY is missing. Copy .env.example to .env and set "
-            "STORE_TODAY=2026-12-21."
+            "STORE_TODAY is missing. Add STORE_TODAY=2026-12-21 to your .env file."
         )
     return today
 
@@ -44,7 +43,7 @@ def store_today() -> str:
 def _requests_per_minute() -> float:
     """Read REQUESTS_PER_MINUTE and turn it into requests per second (S4).
 
-    Missing or blank falls back to 6 (the .env.example value). Anything that
+    Missing or blank falls back to 6. Anything that
     is not a positive whole number stops with a clear error naming the
     setting, so a typo never silently hammers the free-tier limit.
     """
@@ -78,14 +77,14 @@ def get_model():
     api_key = os.getenv("GOOGLE_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError(
-            "GOOGLE_API_KEY is missing. Copy .env.example to .env and add "
-            "your free key from Google AI Studio."
+            "GOOGLE_API_KEY is missing. Add your free key from Google AI Studio "
+            "to your .env file."
         )
     model_name = os.getenv("MODEL", "").strip()
     if not model_name:
         raise RuntimeError(
-            "MODEL is missing. Copy .env.example to .env and set "
-            "MODEL=google_genai:gemini-3.1-flash-lite."
+            "MODEL is missing. Add MODEL=google_genai:gemini-3.1-flash-lite "
+            "to your .env file."
         )
     # S4: keep under the free-tier limit — one shared bucket, no bursts.
     limiter = InMemoryRateLimiter(
