@@ -21,3 +21,7 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+# Vercel FastAPI backend: point the Vercel Python runtime at the FastAPI app.
+[tool.vercel]
+entrypoint = "copilot.api:app"
