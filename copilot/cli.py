@@ -1,0 +1,304 @@
+"""Terminal commands for the QuickBasket support copilot (R27, R28, L8).
+
+Usage:
+    uv run python -m copilot.cli chat            # talk to the copilot
+    uv run python -m copilot.cli logs            # eight-count summary (L7)
+    uv run python -m copilot.cli logs --last 20  # last 20 events, readable
+
+The chat model is created once by `copilot.config.get_model()` (R29) and
+passed into `build_agent`; nothing here hardcodes a model or a key.
+"""
+import json
+import sys
+import uuid
+from pathlib import Path
+from typing import Any, Callable, Iterable
+
+from copilot.logs import log_event, summarize_logs
+from copilot.safety import mask_pii
+
+# L1/L8: one log file for everything; tests monkeypatch this to a temp path.
+DEFAULT_LOG_PATH = Path("logs") / "copilot.jsonl"
+
+# L8: friendly labels for the eight summary counts, in contract order.
+_SUMMARY_LABELS = (
+    ("messages_in", "messages in"),
+    ("messages_out", "messages out"),
+    ("tool_calls", "tool calls"),
+    ("tool_errors", "tool errors"),
+    ("blocked", "blocked"),
+    ("refunds_approved", "refunds approved"),
+    ("refunds_rejected", "refunds rejected"),
+    ("errors", "errors"),
+)
+
+_GREETING = "QuickBasket support copilot. Type 'new' for a new chat, 'exit' to stop."
+_APOLOGY = (
+    "Copilot: Sorry, something went wrong on my side. Would you like me to "
+    "create a ticket for a staff member to follow up?"
+)
+_EMPTY_REPLY = (
+    "Copilot: Sorry, I could not put an answer together. Would you like me to "
+    "create a ticket for a staff member to follow up?"
+)
+
+
+def _text_of(message: Any) -> str:
+    """Return plain text of a LangChain message, joining content blocks."""
+    content = getattr(message, "content", "")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and isinstance(block.get("text"), str):
+                parts.append(block["text"])
+        return " ".join(parts)
+    return str(content or "")
+
+
+def _last_reply(messages: Iterable[Any]) -> str | None:
+    """Return the newest non-empty AI reply text in a message list, or None."""
+    from langchain_core.messages import AIMessage
+
+    for message in reversed(list(messages)):
+        if isinstance(message, AIMessage):
+            text = _text_of(message)
+            if text.strip():
+                return text
+    return None
+
+
+def _tool_steps_from_chunk(chunk: Any, shown_ids: set[str]) -> list[str]:
+    """Read tool-call steps out of one `stream_mode="updates"` chunk (R27).
+
+    Only AI messages that request tools produce a step; tool results and
+    middleware hook chunks are ignored. Each call id is shown once.
+    """
+    from langchain_core.messages import AIMessage
+
+    steps: list[str] = []
+    if not isinstance(chunk, dict):
+        return steps
+    for value in chunk.values():
+        if not isinstance(value, dict):
+            continue
+        messages = value.get("messages")
+        if not isinstance(messages, list):
+            continue
+        for message in messages:
+            if not isinstance(message, AIMessage):
+                continue
+            for call in message.tool_calls or []:
+                call_id = call.get("id") or ""
+                if call_id and call_id in shown_ids:
+                    continue
+                if call_id:
+                    shown_ids.add(call_id)
+                name = call.get("name", "")
+                # R27/L4: show the tool and its inputs, with personal data hidden.
+                args_text = mask_pii(json.dumps(call.get("args", {}), ensure_ascii=False))
+                steps.append(f"  [tool] {name} {args_text}")
+    return steps
+
+
+def run_chat(agent: Any, log_path: str | Path = DEFAULT_LOG_PATH,
+             input_fn: Callable[[str], str] | None = None,
+             print_fn: Callable[[str], Any] = print,
+             new_thread_id: Callable[[], str] | None = None) -> None:
+    """Run the terminal chat loop (R26, R27, R28).
+
+    One chat = one thread id (`uuid4().hex`), so the agent's checkpointer keeps
+    each chat's history apart. Typing `new` starts a fresh thread, `exit`
+    (any capitals) ends the loop, and blank input is ignored without calling
+    the model. While the assistant works, each tool step is printed as soon as
+    the model requests it; the reply is printed only after the stream ends.
+
+    Args:
+        agent: compiled agent from `build_agent` (or a test double with
+            `stream` and `get_state`).
+        log_path: JSON Lines log file for chat-level error lines (L3).
+        input_fn: reads one line of staff input; defaults to `input`.
+        print_fn: receives each output line; defaults to `print`.
+        new_thread_id: makes a new chat id; defaults to `uuid.uuid4().hex`.
+    """
+    read_line = input_fn if input_fn is not None else input
+    make_id = new_thread_id if new_thread_id is not None else (lambda: uuid.uuid4().hex)
+
+    thread_id = make_id()
+    print_fn(_GREETING)
+    while True:
+        try:
+            raw = read_line("You: ")
+        except (EOFError, KeyboardInterrupt):
+            print_fn("")
+            break
+
+        text = (raw or "").strip()
+        if not text:
+            continue  # blank input is ignored, never sent to the model
+        command = text.lower()
+        if command == "exit":
+            break
+        if command == "new":
+            thread_id = make_id()
+            print_fn("New chat started.")
+            continue
+
+        config = {"configurable": {"thread_id": thread_id}}
+        try:
+            shown_ids: set[str] = set()
+            for chunk in agent.stream(
+                {"messages": [{"role": "user", "content": text}]},
+                config,
+                stream_mode="updates",
+            ):
+                for step in _tool_steps_from_chunk(chunk, shown_ids):
+                    print_fn(step)
+            state = agent.get_state(config)
+            messages = (getattr(state, "values", None) or {}).get("messages", [])
+            reply = _last_reply(messages)
+        except Exception as exc:  # R28: never crash the chat
+            log_event(log_path, "error", thread_id=thread_id, where="chat",
+                      error=f"{type(exc).__name__}: {exc}")
+            print_fn(_APOLOGY)
+            continue
+
+        # R27: the reply appears only now, after the whole run has ended.
+        print_fn(f"Copilot: {reply}" if reply else _EMPTY_REPLY)
+
+    print_fn("Goodbye.")
+
+
+def format_log_line(line: str | dict[str, Any]) -> str:
+    """Turn one log line into an easy-to-read single line for staff (L8).
+
+    Layout: `time LEVEL event thread=<first 8 chars> key=value ...` — thread id
+    is shortened for reading, strings are quoted, other values kept as JSON.
+    A broken JSON line is shown as unreadable rather than crashing.
+    """
+    if isinstance(line, str):
+        raw = line.strip()
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            return f"(unreadable log line) {raw}"
+    else:
+        data = line
+        raw = ""
+    if not isinstance(data, dict):
+        return f"(unreadable log line) {raw}"
+
+    parts = [
+        str(data.get("time", "")),
+        str(data.get("level", "")).ljust(7),
+        str(data.get("event", "")),
+    ]
+    thread_id = data.get("thread_id")
+    if thread_id is not None:
+        parts.append(f"thread={str(thread_id)[:8]}")
+    for key, value in data.items():
+        if key in ("time", "level", "event", "thread_id"):
+            continue
+        if isinstance(value, str):
+            parts.append(f'{key}="{value}"')
+        else:
+            parts.append(f"{key}={json.dumps(value, ensure_ascii=False)}")
+    return " ".join(parts)
+
+
+def show_logs(path: str | Path = DEFAULT_LOG_PATH, last: int | None = None,
+              print_fn: Callable[[str], Any] = print) -> None:
+    """Print the log summary, or the last N log lines readably (L7, L8).
+
+    Args:
+        path: JSON Lines log file.
+        last: `None` prints the eight summary counts; a positive number prints
+            that many most recent lines, one event per line.
+        print_fn: receives each output line; defaults to `print`.
+    """
+    log_path = Path(path)
+    if last is None:
+        summary = summarize_logs(log_path)
+        print_fn(f"Log summary ({log_path}):")
+        for key, label in _SUMMARY_LABELS:
+            print_fn(f"  {label}: {summary[key]}")
+        return
+
+    lines: list[str] = []
+    if log_path.exists():
+        lines = [line for line in log_path.read_text(encoding="utf-8").splitlines()
+                 if line.strip()]
+    if not lines:
+        print_fn("No log entries yet.")
+        return
+    for line in lines[-last:]:
+        print_fn(format_log_line(line))
+
+
+def _run_chat_command() -> int:
+    """Start the real chat: settings -> model -> store -> agent -> loop."""
+    from copilot.agent import build_agent
+    from copilot.config import get_model
+    from copilot.store import Store
+
+    try:
+        model = get_model()
+    except RuntimeError as exc:
+        print(f"Configuration error: {exc}")
+        return 1
+    agent = build_agent(model, Store(), log_path=DEFAULT_LOG_PATH)
+    run_chat(agent, log_path=DEFAULT_LOG_PATH)
+    return 0
+
+
+def _parse_last(rest: list[str]) -> tuple[int | None, int]:
+    """Parse the options after `logs` (only `--last N`, N a positive integer).
+
+    Returns `(last, exit_code)`; exit_code is 0 on success and 1 with a clear
+    message printed when the option is unknown or N is not positive.
+    """
+    if not rest:
+        return None, 0
+    if len(rest) == 2 and rest[0] == "--last":
+        raw = rest[1].strip()
+        try:
+            value = int(raw)
+        except ValueError:
+            value = 0
+        if value > 0:
+            return value, 0
+        print(f"--last needs a positive whole number (got {rest[1]!r}), e.g. logs --last 20.")
+        return None, 1
+    print("Usage: python -m copilot.cli logs [--last N]  (N is a positive whole number).")
+    return None, 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run a CLI command and return the exit code: 0 ok, 1 problem (R27, L8)."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args or args[0] in ("-h", "--help", "help"):
+        print("Usage: python -m copilot.cli {chat | logs [--last N]}")
+        return 0 if args else 1
+
+    command = args[0]
+    if command == "chat":
+        if len(args) > 1:
+            print("The chat command takes no options.")
+            return 1
+        return _run_chat_command()
+    if command == "logs":
+        last, code = _parse_last(args[1:])
+        if code != 0:
+            return code
+        show_logs(DEFAULT_LOG_PATH, last=last)
+        return 0
+
+    print(f"Unknown command {command!r}. Use: chat, logs [--last N].")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
