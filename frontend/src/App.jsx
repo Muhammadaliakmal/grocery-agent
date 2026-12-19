@@ -15,7 +15,7 @@ const SUGGESTIONS = [
 const EMPTY_REPLY =
   'Sorry, I could not put an answer together. Would you like me to create a ticket for a staff member to follow up?'
 
-function App() {
+function App({ getToken = null, onSignOut = null }) {
   const [messages, setMessages] = useState([])
   const [threadId, setThreadId] = useState(null)
   const [pending, setPending] = useState(null)
@@ -74,7 +74,7 @@ function App() {
       { id: makeId(), role: 'user', content: trimmed, tools: [] },
     ])
     try {
-      const data = await sendMessage(threadId, trimmed)
+      const data = await sendMessage(threadId, trimmed, getToken)
       setThreadId(data.thread_id)
       applyTurn(data)
       setStaffRefresh((value) => value + 1)
@@ -93,7 +93,7 @@ function App() {
     setBusy(true)
     setError('')
     try {
-      const data = await sendDecisions(threadId, decisions)
+      const data = await sendDecisions(threadId, decisions, getToken)
       applyTurn(data)
       setStaffRefresh((value) => value + 1)
     } catch (err) {
@@ -164,6 +164,11 @@ function App() {
           >
             Staff panel
           </button>
+          {onSignOut && (
+            <button type="button" className="btn ghost" onClick={() => onSignOut()}>
+              Sign out
+            </button>
+          )}
         </div>
       </header>
 
@@ -294,6 +299,7 @@ function App() {
           open={staffOpen}
           refreshKey={staffRefresh}
           onClose={() => setStaffOpen(false)}
+          getToken={getToken}
         />
       </div>
     </div>

@@ -1,12 +1,22 @@
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 
-async function request(path, options = {}) {
+async function request(path, options = {}, getToken = null) {
+  let token = null
+  if (getToken) {
+    try {
+      token = await getToken()
+    } catch {
+      throw new Error('Could not check your sign-in session. Please sign in again.')
+    }
+  }
+
   let response
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...options,
       headers: {
         'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(options.headers || {}),
       },
     })
@@ -36,28 +46,36 @@ async function request(path, options = {}) {
   return data
 }
 
-export function sendMessage(threadId, message) {
-  return request('/api/chat', {
-    method: 'POST',
-    body: JSON.stringify({ message, thread_id: threadId || null }),
-  })
+export function sendMessage(threadId, message, getToken = null) {
+  return request(
+    '/api/chat',
+    {
+      method: 'POST',
+      body: JSON.stringify({ message, thread_id: threadId || null }),
+    },
+    getToken,
+  )
 }
 
-export function sendDecisions(threadId, decisions) {
-  return request(`/api/chat/${encodeURIComponent(threadId)}/approval`, {
-    method: 'POST',
-    body: JSON.stringify({ decisions }),
-  })
+export function sendDecisions(threadId, decisions, getToken = null) {
+  return request(
+    `/api/chat/${encodeURIComponent(threadId)}/approval`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ decisions }),
+    },
+    getToken,
+  )
 }
 
-export function fetchLogSummary() {
-  return request('/api/logs/summary')
+export function fetchLogSummary(getToken = null) {
+  return request('/api/logs/summary', {}, getToken)
 }
 
-export function fetchRecentLogs(last = 20) {
-  return request(`/api/logs/recent?last=${last}`)
+export function fetchRecentLogs(last = 20, getToken = null) {
+  return request(`/api/logs/recent?last=${last}`, {}, getToken)
 }
 
-export function fetchStaffOverview() {
-  return request('/api/staff/overview')
+export function fetchStaffOverview(getToken = null) {
+  return request('/api/staff/overview', {}, getToken)
 }

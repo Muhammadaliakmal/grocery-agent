@@ -45,15 +45,26 @@ Open http://localhost:5173. On PowerShell where `npm.ps1` is blocked, use `cmd /
 
 Single-service option: build the frontend once with `cd frontend` then `cmd /c "npm run build"`. The backend serves `frontend/dist` at http://127.0.0.1:8000 automatically.
 
+### Optional Clerk sign-in
+
+The web UI can require staff sign-in with [Clerk](https://clerk.com). Set both sides together:
+
+- **Frontend build env:** `VITE_CLERK_PUBLISHABLE_KEY=pk_test_...` (or `pk_live_...`) in `frontend/.env.local` for local development, or in your static host's build settings. This key is public and safe to expose; never put `GOOGLE_API_KEY` there.
+- **Backend env:** `CLERK_ISSUER=https://your-app.clerk.accounts.dev` (the Clerk Frontend API URL from the dashboard, no trailing slash). This turns on bearer-token checks for every `/api` route except `/api/health`. No Clerk secret key is needed.
+- Create the Clerk application, enable the sign-in methods you want, and restrict sign-ups or invite staff only. Clerk authenticates users; it does not decide which authenticated users are allowed, so do not leave public sign-up open for a staff tool.
+- **Single-service Docker:** build with `--build-arg VITE_CLERK_PUBLISHABLE_KEY=pk_...`; set `CLERK_ISSUER` in the runtime environment.
+
+If Clerk is not configured, the app keeps working without sign-in for local development and tests. For a public deployment, configure both sides or put the API behind an authenticated gateway/private network.
+
 To deploy the frontend separately, set `VITE_API_URL=https://your-backend.example` at build time and `FRONTEND_ORIGINS=https://your-frontend.example` on the backend. Keep `GOOGLE_API_KEY` only on the backend.
 
 ### Deployment
 
-The API has no login or access control: anyone who can reach it can view staff data and approve refunds. Deploy only behind an authenticated access gateway or on a private network. CORS is not access control. The store, chat history, and pending approvals are held in process memory and are lost on restart; use a single instance and one worker. Local log files may also be lost when the host restarts. This is a demo, not a durable production store.
+The API has no login unless you configure Clerk sign-in above. Anyone who can reach an unprotected API can view staff data and approve refunds. For a public deployment, enable Clerk or deploy only behind an authenticated access gateway or on a private network; CORS is not access control. Clerk is authentication, not authorization: restrict sign-ups or invite staff only. The store, chat history, and pending approvals are held in process memory and are lost on restart; use a single instance and one worker. Local log files may also be lost when the host restarts. This is a demo, not a durable production store.
 
-For a single-service deployment, build the included Dockerfile. Set `GOOGLE_API_KEY`, `MODEL`, `STORE_TODAY`, and optionally `REQUESTS_PER_MINUTE` in the hosting provider's environment settings. The container listens on the provider's `PORT` (default 8000), serves the built frontend, and exposes `/api/health` as a health check. Do not put secrets in the image or frontend settings.
+For a single-service deployment, build the included Dockerfile. Set `GOOGLE_API_KEY`, `MODEL`, `STORE_TODAY`, and optionally `REQUESTS_PER_MINUTE` in the hosting provider's environment settings. To enable Clerk, also set `CLERK_ISSUER` and build with `--build-arg VITE_CLERK_PUBLISHABLE_KEY=pk_...`. The container listens on the provider's `PORT` (default 8000), serves the built frontend, and exposes `/api/health` as a health check. Do not put secrets in the image or frontend settings.
 
-For separate deployments, run `uv sync --locked --no-dev` and start the backend with `uv run uvicorn copilot.api:app --host 0.0.0.0 --port $PORT` on a Linux host. Configure `FRONTEND_ORIGINS` with the exact frontend origin, without a trailing slash; multiple origins can be comma-separated. Build the frontend with `npm ci` and `npm run build`, setting `VITE_API_URL` to the backend's HTTPS origin at build time, then publish `frontend/dist` as a static site. Verify `/api/health` and a chat after deployment.
+For separate deployments, run `uv sync --locked --no-dev` and start the backend with `uv run uvicorn copilot.api:app --host 0.0.0.0 --port $PORT` on a Linux host. Configure `FRONTEND_ORIGINS` with the exact frontend origin, without a trailing slash; multiple origins can be comma-separated. Build the frontend with `npm ci` and `npm run build`, setting `VITE_API_URL` to the backend's HTTPS origin and (if used) `VITE_CLERK_PUBLISHABLE_KEY` at build time, then publish `frontend/dist` as a static site. Verify `/api/health` and a chat after deployment.
 
 ### Terminal chat and logs
 
@@ -69,6 +80,8 @@ uv run python -m copilot.cli logs --last 20  # last 20 log lines, readable
 - `POST /api/chat` with `{ "message": "...", "thread_id": null }` -> reply, tool steps, thread id and any pending refund approval.
 - `POST /api/chat/{thread_id}/approval` with `{ "decisions": [{ "type": "approve" }] }` (or `reject` with a `message` reason) -> resumes the pause.
 - `GET /api/health`, `GET /api/logs/summary`, `GET /api/logs/recent?last=20`, `GET /api/staff/overview`.
+
+When `CLERK_ISSUER` is set, every API route except `/api/health` requires `Authorization: Bearer <Clerk session token>`.
 
 ## How to run the tests
 

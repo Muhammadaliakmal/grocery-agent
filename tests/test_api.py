@@ -6,6 +6,8 @@ network and never need a real API key in `.env`.
 """
 import json
 
+import pytest
+
 from tests.fakes import text, tool_call
 
 G3_REPLY = (
@@ -14,10 +16,19 @@ G3_REPLY = (
 )
 
 
-def _client(tmp_path, replies, store=None, static_dir=None):
+def _client(
+    tmp_path,
+    replies,
+    store=None,
+    static_dir=None,
+    token_verifier=None,
+    require_auth=False,
+):
     """Build a FastAPI test client with a fake model and a temp log file.
 
-    Returns `(client, model, store, log_path)`.
+    Returns `(client, model, store, log_path)`. Auth is off by default for the
+    existing feature tests unless a test passes `require_auth=True` and a fake
+    verifier, so tests never need Clerk keys or the network.
     """
     from fastapi.testclient import TestClient
 
@@ -33,6 +44,8 @@ def _client(tmp_path, replies, store=None, static_dir=None):
         store=store,
         log_path=log_path,
         static_dir=static_dir,
+        token_verifier=token_verifier,
+        require_auth=require_auth,
     )
     return TestClient(app), model, store, log_path
 
@@ -328,6 +341,7 @@ class TestApiStaffAndSetup:
             store=Store(),
             log_path=tmp_path / "copilot.jsonl",
             static_dir=tmp_path / "no-static",
+            require_auth=False,
         )
         client = TestClient(app)
         assert client.get("/api/health").status_code == 200
@@ -341,6 +355,7 @@ class TestApiStaffAndSetup:
             store=Store(),
             log_path=tmp_path / "direct.jsonl",
             static_dir=tmp_path / "no-static",
+            require_auth=False,
         )
         ok = TestClient(direct).post("/api/chat", json={"message": "Hello"})
         assert ok.status_code == 200
@@ -358,6 +373,156 @@ class TestApiStaffAndSetup:
         assert page.status_code == 200
         assert "QuickBasket UI" in page.text
         assert client.get("/api/health").json() == {"status": "ok"}
+class TestApiClerkAuth:
+    """Clerk sign-in gates every staff API route while `/api/health` stays public."""
+
+    def test_C1_health_is_public_but_data_routes_require_sign_in(self, tmp_path):
+        """C1: no bearer token gives 401 on every route except health."""
+        from copilot.auth import AuthError
+
+        seen = []
+
+        def verify(token):
+            seen.append(token)
+            raise AuthError("Invalid or expired session.")
+
+        client, model, _store, _log = _client(
+            tmp_path, [], token_verifier=verify, require_auth=True
+        )
+        assert client.get("/api/health").json() == {"status": "ok"}
+        protected = [
+            ("get", "/api/logs/summary", {}),
+            ("get", "/api/logs/recent", {}),
+            ("get", "/api/staff/overview", {}),
+            ("post", "/api/chat", {"json": {"message": "Hello"}}),
+            (
+                "post",
+                "/api/chat/thread-1/approval",
+                {"json": {"decisions": [{"type": "approve"}]}},
+            ),
+        ]
+        for method, path, kwargs in protected:
+            response = getattr(client, method)(path, **kwargs)
+            assert response.status_code == 401
+            assert response.headers["www-authenticate"] == "Bearer"
+            assert response.json()["detail"] == "Sign in required."
+        assert seen == []
+        assert model.seen == []
+
+    def test_C2_bad_scheme_and_invalid_token_return_401_without_leaks(self, tmp_path):
+        """C2: wrong scheme, blank token and rejected tokens fail closed."""
+        from copilot.auth import AuthError
+
+        seen = []
+
+        def verify(token):
+            seen.append(token)
+            raise AuthError("Invalid or expired session.")
+
+        client, _model, _store, _log = _client(
+            tmp_path, [], token_verifier=verify, require_auth=True
+        )
+        basic = client.get(
+            "/api/logs/summary", headers={"Authorization": "Basic abc"}
+        )
+        assert basic.status_code == 401
+        assert basic.json()["detail"] == "Sign in required."
+
+        bare = client.get("/api/logs/summary", headers={"Authorization": "Bearer"})
+        assert bare.status_code == 401
+
+        bad = client.get(
+            "/api/logs/summary",
+            headers={"Authorization": "Bearer bad.token.value"},
+        )
+        assert bad.status_code == 401
+        assert bad.json()["detail"] == "Invalid or expired session."
+        assert "bad.token.value" not in bad.text
+        assert seen == ["bad.token.value"]
+
+    def test_C3_valid_token_allows_chat_approval_and_staff_routes(self, tmp_path):
+        """C3: a verified bearer token can chat, approve a refund and read staff data."""
+        call = tool_call(
+            "issue_refund",
+            {"order_id": "QB-1001", "sku": "F-102", "reason": "damaged"},
+        )
+        seen = []
+
+        def verify(token):
+            seen.append(token)
+            return {"sub": "user_staff"}
+
+        client, _model, store, _log = _client(
+            tmp_path,
+            [call, text("Refund approved.")],
+            token_verifier=verify,
+            require_auth=True,
+        )
+        headers = {"Authorization": "Bearer good-session"}
+        chat = client.post(
+            "/api/chat",
+            json={"message": "Refund the milk in QB-1001"},
+            headers=headers,
+        )
+        assert chat.status_code == 200
+        thread_id = chat.json()["thread_id"]
+
+        resumed = client.post(
+            f"/api/chat/{thread_id}/approval",
+            json={"decisions": [{"type": "approve"}]},
+            headers=headers,
+        )
+        assert resumed.status_code == 200
+        assert [item["refund_id"] for item in store.list_refunds()] == ["RF-0001"]
+
+        assert client.get("/api/logs/summary", headers=headers).status_code == 200
+        assert (
+            client.get("/api/logs/recent?last=2", headers=headers).status_code == 200
+        )
+        overview = client.get("/api/staff/overview", headers=headers)
+        assert overview.status_code == 200
+        assert [item["refund_id"] for item in overview.json()["refunds"]] == [
+            "RF-0001"
+        ]
+        assert seen == ["good-session"] * 5
+
+    def test_C4_issuer_env_enables_auth_and_explicit_false_disables_it(
+        self, monkeypatch, tmp_path
+    ):
+        """C4: `CLERK_ISSUER` turns auth on; tests can opt out; missing issuer is clear."""
+        from fastapi.testclient import TestClient
+
+        from copilot.api import create_app
+        from copilot.store import Store
+        from tests.fakes import FakeChatModel
+
+        monkeypatch.setenv("CLERK_ISSUER", "https://example.clerk.accounts.dev")
+        app = create_app(
+            model=FakeChatModel([]),
+            store=Store(),
+            log_path=tmp_path / "env.jsonl",
+            static_dir=tmp_path / "no-static",
+        )
+        assert TestClient(app).get("/api/logs/summary").status_code == 401
+
+        manual = create_app(
+            model=FakeChatModel([]),
+            store=Store(),
+            log_path=tmp_path / "manual.jsonl",
+            static_dir=tmp_path / "no-static",
+            require_auth=False,
+        )
+        assert TestClient(manual).get("/api/logs/summary").status_code == 200
+
+        monkeypatch.delenv("CLERK_ISSUER")
+        with pytest.raises(ValueError, match="CLERK_ISSUER"):
+            create_app(
+                require_auth=True,
+                log_path=tmp_path / "missing.jsonl",
+                static_dir=tmp_path / "no-static",
+            )
+
+
 def test_pending_approval_description_masks_personal_data():
     from types import SimpleNamespace
     from copilot.api import _pending_actions
