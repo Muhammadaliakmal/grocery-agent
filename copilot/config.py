@@ -101,13 +101,27 @@ def get_model():
     )
 
 
+def _reply_text(content: object) -> str:
+    """Return the readable text of a model reply, joining content blocks (S5)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = [
+            block if isinstance(block, str) else block.get("text", "")
+            for block in content
+            if isinstance(block, str) or isinstance(block, dict)
+        ]
+        return " ".join(str(part) for part in parts if part)
+    return str(content)
+
+
 def _check_model() -> None:
     """S5: make one real call to the model and print its reply."""
     model = get_model()
     reply = model.invoke([
         HumanMessage(content="Reply with a short hello to the QuickBasket support team.")
     ])
-    print(reply.content)
+    print(_reply_text(reply.content))
 
 
 if __name__ == "__main__":
