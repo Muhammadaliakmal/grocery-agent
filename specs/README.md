@@ -10,6 +10,9 @@ specs/
     tasks.md   Small steps in order, each with a check
   02-agent-logs/
   03-guardrails/
+  04-triage/
+  05-backend-api/
+  06-frontend/
 ```
 
 - `_templates/` has empty files to copy.

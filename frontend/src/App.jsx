@@ -1,0 +1,303 @@
+import { useEffect, useRef, useState } from 'react'
+import { sendDecisions, sendMessage } from './api'
+import ApprovalCard from './components/ApprovalCard'
+import Message from './components/Message'
+import StaffPanel from './components/StaffPanel'
+import './App.css'
+
+const SUGGESTIONS = [
+  'Where is my order QB-1005?',
+  'Do you have basmati rice? What is the price?',
+  'The milk in order QB-1001 was spoiled, I want my money back',
+  'The kettle from QB-1003 gave a shock and there was smoke!',
+]
+
+const EMPTY_REPLY =
+  'Sorry, I could not put an answer together. Would you like me to create a ticket for a staff member to follow up?'
+
+function App() {
+  const [messages, setMessages] = useState([])
+  const [threadId, setThreadId] = useState(null)
+  const [pending, setPending] = useState(null)
+  const [input, setInput] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [staffOpen, setStaffOpen] = useState(false)
+  const [staffRefresh, setStaffRefresh] = useState(0)
+  const [approvalVersion, setApprovalVersion] = useState(0)
+
+  const nextId = useRef(0)
+  const messagesEndRef = useRef(null)
+  const inputRef = useRef(null)
+
+  function makeId() {
+    nextId.current += 1
+    return `message-${nextId.current}`
+  }
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages, pending, busy])
+
+  function applyTurn(data) {
+    const tools = data.tool_steps || []
+    const actions = data.pending_approval?.actions || []
+    if (data.reply) {
+      setMessages((previous) => [
+        ...previous,
+        { id: makeId(), role: 'assistant', content: data.reply, tools },
+      ])
+    } else if (actions.length === 0) {
+      setMessages((previous) => [
+        ...previous,
+        { id: makeId(), role: 'assistant', content: EMPTY_REPLY, tools },
+      ])
+    }
+    if (actions.length > 0) {
+      setApprovalVersion((value) => value + 1)
+      setPending(actions)
+    } else {
+      setPending(null)
+    }
+  }
+
+  async function submitMessage(text) {
+    const trimmed = text.trim()
+    if (!trimmed || busy || pending) {
+      return
+    }
+    setBusy(true)
+    setError('')
+    setInput('')
+    setMessages((previous) => [
+      ...previous,
+      { id: makeId(), role: 'user', content: trimmed, tools: [] },
+    ])
+    try {
+      const data = await sendMessage(threadId, trimmed)
+      setThreadId(data.thread_id)
+      applyTurn(data)
+      setStaffRefresh((value) => value + 1)
+    } catch (err) {
+      setError(err.message || 'Something went wrong. Please try again.')
+    } finally {
+      setBusy(false)
+      inputRef.current?.focus()
+    }
+  }
+
+  async function submitDecision(decisions) {
+    if (!threadId || !pending || busy) {
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const data = await sendDecisions(threadId, decisions)
+      applyTurn(data)
+      setStaffRefresh((value) => value + 1)
+    } catch (err) {
+      setError(err.message || 'Could not submit the decision. Please try again.')
+    } finally {
+      setBusy(false)
+      inputRef.current?.focus()
+    }
+  }
+
+  function startNewChat() {
+    if (busy) {
+      return
+    }
+    setThreadId(null)
+    setMessages([])
+    setPending(null)
+    setInput('')
+    setError('')
+    inputRef.current?.focus()
+  }
+
+  function handleSubmit(event) {
+    event.preventDefault()
+    submitMessage(input)
+  }
+
+  function handleKeyDown(event) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      submitMessage(input)
+    }
+  }
+
+  const locked = busy || Boolean(pending)
+  const tooLong = input.length > 1000
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            QB
+          </span>
+          <div>
+            <h1>QuickBasket Copilot</h1>
+            <p>Support staff desk</p>
+          </div>
+        </div>
+        <div className="topbar-actions">
+          <span className="status-pill">
+            <span className="status-dot" aria-hidden="true" />
+            Guardrails on
+          </span>
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={startNewChat}
+            disabled={busy}
+          >
+            New chat
+          </button>
+          <button
+            type="button"
+            className={`btn ghost ${staffOpen ? 'active' : ''}`}
+            onClick={() => setStaffOpen((value) => !value)}
+            aria-expanded={staffOpen}
+          >
+            Staff panel
+          </button>
+        </div>
+      </header>
+
+      <div className="workspace">
+        <main className="chat-panel">
+          <div className="messages" aria-live="polite">
+            {messages.length === 0 && (
+              <div className="empty-state">
+                <div className="empty-badge" aria-hidden="true">
+                  QB
+                </div>
+                <h2>How can I help the customer today?</h2>
+                <p>
+                  Ask about an order, product, delivery or refund. Replies follow
+                  the store policies, personal data stays masked, and every refund
+                  pauses for your approval before any money moves.
+                </p>
+                <div className="suggestions">
+                  {SUGGESTIONS.map((suggestion) => (
+                    <button
+                      type="button"
+                      className="suggestion"
+                      key={suggestion}
+                      disabled={locked}
+                      onClick={() => submitMessage(suggestion)}
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+                <ul className="capability-list">
+                  <li>Orders &amp; delivery status</li>
+                  <li>Product prices &amp; stock</li>
+                  <li>Refund checks &amp; staff approval</li>
+                  <li>Support tickets &amp; question logs</li>
+                </ul>
+              </div>
+            )}
+
+            {messages.map((message) => (
+              <Message message={message} key={message.id} />
+            ))}
+
+            {busy && (
+              <div className="message-row assistant">
+                <span className="avatar" aria-hidden="true">
+                  QB
+                </span>
+                <div className="bubble typing" aria-label="Copilot is thinking">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              </div>
+            )}
+
+            <div ref={messagesEndRef} />
+          </div>
+
+          {pending && (
+            <ApprovalCard
+              key={approvalVersion}
+              actions={pending}
+              busy={busy}
+              onSubmit={submitDecision}
+            />
+          )}
+
+          {error && (
+            <div className="error-banner" role="alert">
+              <span>{error}</span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setError('')}
+                aria-label="Dismiss error"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          <form className="composer" onSubmit={handleSubmit}>
+            <label className="sr-only" htmlFor="message-input">
+              Message to the copilot
+            </label>
+            <textarea
+              id="message-input"
+              ref={inputRef}
+              rows={1}
+              value={input}
+              maxLength={4000}
+              placeholder={
+                pending
+                  ? 'Approve or reject the refund above to continue…'
+                  : 'Ask about an order, product, delivery or refund…'
+              }
+              disabled={locked}
+              onChange={(event) => setInput(event.target.value)}
+              onKeyDown={handleKeyDown}
+            />
+            <button
+              type="submit"
+              className="btn primary send-btn"
+              disabled={locked || !input.trim()}
+            >
+              Send
+            </button>
+          </form>
+          <p className={`composer-hint ${tooLong ? 'warn' : ''}`}>
+            {pending
+              ? 'A refund is waiting for your decision. The chat continues after you approve or reject it.'
+              : tooLong
+                ? `${input.length}/1000 — messages longer than 1,000 characters will be blocked by the safety guardrail.`
+                : 'Enter to send · Shift+Enter for a new line · Refunds always need staff approval.'}
+          </p>
+        </main>
+
+        {staffOpen && (
+          <button
+            type="button"
+            className="staff-backdrop"
+            aria-label="Close staff panel"
+            onClick={() => setStaffOpen(false)}
+          />
+        )}
+        <StaffPanel
+          open={staffOpen}
+          refreshKey={staffRefresh}
+          onClose={() => setStaffOpen(false)}
+        />
+      </div>
+    </div>
+  )
+}
+
+export default App

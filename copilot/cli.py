@@ -2,6 +2,7 @@
 
 Usage:
     uv run python -m copilot.cli chat            # talk to the copilot
+    uv run python -m copilot.cli triage "text"   # triage one message (R19-R23)
     uv run python -m copilot.cli logs            # eight-count summary (L7)
     uv run python -m copilot.cli logs --last 20  # last 20 events, readable
 
@@ -326,6 +327,35 @@ def _run_chat_command() -> int:
     return 0
 
 
+def _run_triage_command(message: str) -> int:
+    """Triage one customer message and print the structured result (R19-R23).
+
+    Creates the model through `copilot.config.get_model()` (R29); missing
+    settings print a clear configuration error and return 1. A model failure
+    also returns 1 with a short message instead of a traceback.
+    """
+    from copilot.config import get_model
+    from copilot.triage import triage_message
+
+    try:
+        model = get_model()
+    except RuntimeError as exc:
+        print(f"Configuration error: {exc}")
+        return 1
+    try:
+        result = triage_message(message, model)
+    except Exception as exc:  # a failed triage command must stay readable
+        print(f"Triage failed: {type(exc).__name__}: {exc}")
+        return 1
+    print(f"Category: {result.category}")
+    print(f"Priority: {result.priority}")
+    print(f"Language: {result.language}")
+    print(f"Order ID: {result.order_id or 'none'}")
+    print(f"Summary: {result.summary}")
+    print(f"Needs human: {'yes' if result.needs_human else 'no'}")
+    return 0
+
+
 def _parse_last(rest: list[str]) -> tuple[int | None, int]:
     """Parse the options after `logs` (only `--last N`, N a positive integer).
 
@@ -352,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
     """Run a CLI command and return the exit code: 0 ok, 1 problem (R27, L8)."""
     args = list(sys.argv[1:] if argv is None else argv)
     if not args or args[0] in ("-h", "--help", "help"):
-        print("Usage: python -m copilot.cli {chat | logs [--last N]}")
+        print("Usage: python -m copilot.cli {chat | triage \"message\" | logs [--last N]}")
         return 0 if args else 1
 
     command = args[0]
@@ -361,6 +391,12 @@ def main(argv: list[str] | None = None) -> int:
             print("The chat command takes no options.")
             return 1
         return _run_chat_command()
+    if command == "triage":
+        message = " ".join(args[1:]).strip()
+        if not message:
+            print('Usage: python -m copilot.cli triage "message"')
+            return 1
+        return _run_triage_command(message)
     if command == "logs":
         last, code = _parse_last(args[1:])
         if code != 0:
@@ -368,7 +404,7 @@ def main(argv: list[str] | None = None) -> int:
         show_logs(DEFAULT_LOG_PATH, last=last)
         return 0
 
-    print(f"Unknown command {command!r}. Use: chat, logs [--last N].")
+    print(f"Unknown command {command!r}. Use: chat, triage \"message\", logs [--last N].")
     return 1
 
 
