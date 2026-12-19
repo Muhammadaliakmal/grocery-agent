@@ -14,6 +14,7 @@ Run it with:
 import os
 import threading
 import uuid
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
@@ -373,13 +374,15 @@ def create_app(
     ) -> dict[str, Any]:
         """Return the last `last` log lines in the readable CLI format (L8)."""
         path = Path(log_path)
-        lines: list[str] = []
-        if path.exists():
-            lines = [
-                line for line in path.read_text(encoding="utf-8").splitlines()
-                if line.strip()
-            ]
-        return {"lines": [format_log_line(line) for line in lines[-last:]]}
+        if not path.exists():
+            return {"lines": []}
+        # Keep memory and work proportional to the requested tail, even when
+        # an operational log has grown large over a long running session.
+        with path.open("r", encoding="utf-8") as handle:
+            lines = deque(
+                (line.strip() for line in handle if line.strip()), maxlen=last
+            )
+        return {"lines": [format_log_line(line) for line in lines]}
 
     @app.get("/api/staff/overview")
     def staff_overview(

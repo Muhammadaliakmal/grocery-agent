@@ -65,6 +65,15 @@ function StaffPanel({ open, refreshKey, onClose, getToken = null }) {
     }
   }, [open, refreshKey, getToken])
 
+  useEffect(() => {
+    if (!open) return undefined
+    function closeOnEscape(event) {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [open, onClose])
+
   async function refresh() {
     setLoading(true)
     setError('')
@@ -85,7 +94,7 @@ function StaffPanel({ open, refreshKey, onClose, getToken = null }) {
   }
 
   return (
-    <aside className="staff-panel" aria-label="Staff panel">
+    <aside className="staff-panel" aria-label="Staff panel" aria-busy={loading}>
       <div className="staff-head">
         <div>
           <h2>Staff panel</h2>
@@ -118,7 +127,7 @@ function StaffPanel({ open, refreshKey, onClose, getToken = null }) {
         </p>
       )}
 
-      <section className="staff-section">
+      <section className="staff-section" aria-live="polite">
         <h3>Log summary</h3>
         {summary ? (
           <dl className="summary-grid">

@@ -1012,3 +1012,71 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* Shared product polish: compact geometry and crisp, accessible interactions. */
+.topbar { min-height: 72px; }
+.brand h1 { letter-spacing: -.025em; }
+.status-pill { border: 1px solid #cfe4d5; }
+.btn, .decision-btn, .suggestion, .icon-btn { transition: color .16s ease, background-color .16s ease, border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
+.btn { min-height: 40px; border-radius: 8px; }
+.btn.primary { box-shadow: 0 2px 5px rgba(15, 107, 67, .15); }
+.btn.primary:hover:not(:disabled) { box-shadow: 0 5px 12px rgba(15, 107, 67, .2); transform: translateY(-1px); }
+.icon-btn { min-width: 40px; min-height: 40px; }
+.workspace { gap: 18px; }
+.chat-panel { border-radius: 16px; }
+.messages { scroll-padding-block: 24px; }
+.empty-state h2 { letter-spacing: -.035em; font-size: clamp(22px, 2.4vw, 30px); }
+.empty-state p { max-width: 560px; margin-inline: auto; line-height: 1.7; }
+.suggestion { border-radius: 9px; }
+.message-row { animation: arrive .18s ease-out both; }
+.bubble { line-height: 1.68; }
+.message-row.user .bubble { background: #176b43; }
+.approval-card { border-radius: 12px; box-shadow: 0 4px 16px rgba(67, 49, 18, .06); }
+.approval-item { border-radius: 9px; }
+.decision-btn { min-height: 42px; border-radius: 8px; }
+.reason-field input, .composer textarea { border-radius: 9px; }
+.composer textarea { min-height: 48px; background: #f7f9f7; }
+.composer-hint { line-height: 1.5; }
+.staff-panel { border-radius: 14px; }
+.summary-item { border-radius: 8px; }
+.record { border-radius: 8px; }
+.record:hover { border-color: var(--border-strong); }
+.log-lines li { font-size: 11px; }
+.auth-card { padding: 34px; border: 1px solid var(--border); border-radius: 16px; background: #fff; box-shadow: 0 18px 48px rgba(16,40,28,.09); }
+.auth-loading { padding: 18px 22px; border: 1px solid var(--border); border-radius: 10px; background: #fff; }
+
+@keyframes arrive { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+@media (min-width: 1500px) {
+  .workspace { max-width: 1500px; padding-top: 30px; padding-bottom: 34px; }
+  .chat-panel { height: calc(100svh - 136px); }
+}
+
+@media (max-width: 760px) {
+  .topbar { min-height: 0; gap: 10px; }
+  .brand { flex: 1 1 auto; }
+  .topbar-actions { gap: 6px; }
+  .workspace { min-height: 0; }
+  .chat-panel { min-height: 0; height: calc(100svh - 116px); }
+  .suggestions { grid-template-columns: 1fr; }
+  .capability-list { gap: 7px; }
+  .capability-list li { font-size: 11px; padding: 6px 8px 6px 22px; }
+  .message-stack { max-width: 91%; }
+  .decision-row { gap: 10px; }
+  .approval-footer { align-items: stretch; }
+  .approval-footer .btn { width: 100%; }
+  .auth-card { padding: 24px 18px; }
+}
+
+@media (max-width: 420px) {
+  .topbar { padding: 10px; }
+  .brand-mark { width: 36px; height: 36px; }
+  .brand h1 { font-size: 15px; }
+  .brand p { font-size: 11px; }
+  .topbar-actions .btn { padding-inline: 10px; font-size: 12px; }
+  .topbar-actions .status-pill { display: none; }
+  .workspace { padding: 8px; }
+  .chat-panel { height: calc(100svh - 102px); border-radius: 12px; }
+  .messages { gap: 12px; }
+  .approval-card, .error-banner { margin-left: 9px; margin-right: 9px; }
+}
